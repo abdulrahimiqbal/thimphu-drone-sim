@@ -1,0 +1,22 @@
+{
+  "name": "thimphu-drone-sim",
+  "version": "0.1.0",
+  "private": true,
+  "description": "3D drone flight simulator over the real terrain of Thimphu, Bhutan, with thin-air physics for multirotor and VTOL aircraft.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/core.test.js && node test/page.test.mjs",
+    "matrix": "node tools/fit_from_sim.js 0 1 > work/fit_part0.json && echo '[]' > work/fit_part1.json && python3 tools/apply_sim_fit.py"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "compression": "^1.7.5",
+    "express": "^4.21.2",
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.3",
+    "pngjs": "^7.0.0"
+  }
+}

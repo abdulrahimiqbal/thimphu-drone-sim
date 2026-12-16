@@ -1,0 +1,1004 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thimphu drone flight simulator</title>
+<meta name="claude:search" content="A 3D drone flight simulator over the real terrain of the Thimphu valley in Bhutan. Pick a multirotor or VTOL aircraft, a route from the DHI office or the Super FabLab, a season, payload and wind, then watch the autopilot fly it or take the controls. Thin mountain air changes lift and battery use, shown live with radio line of sight. Like a drone flight sim or mission planner.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1433;--panel:rgba(9,17,44,.84);--panel2:rgba(20,32,74,.92);--line:rgba(190,205,255,.16);--ink:#eef2ff;--muted:#aab4d8;--blue:#3b4fd8;--cyan:#4fc1c6;--yellow:#f7e463;--red:#e8452c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Red Hat Text",system-ui,sans-serif;overflow:hidden;font-variant-numeric:tabular-nums}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;font-weight:800;line-height:1.05;margin:0}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#view{position:fixed;inset:0}
+#view canvas{display:block;width:100%;height:100%;touch-action:none}
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.lab{position:absolute;transform:translate(-50%,-100%);font-size:13px;font-weight:600;white-space:nowrap;padding:2px 7px;border-radius:4px;background:rgba(9,17,44,.72);color:var(--ink);border:1px solid var(--line)}
+.lab.hub{background:var(--cyan);color:#06202a;border:0}
+.lab.on{background:var(--yellow);color:#2a2400;border:0}
+</style>
+<div id="view" aria-label="3D view of the Thimphu valley"></div>
+<div id="labels"></div>
+
+<style>
+#top{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;gap:10px;padding:10px 12px;flex-wrap:wrap;pointer-events:none}
+#top>*{pointer-events:auto}
+#ttl{display:flex;flex-direction:column;gap:2px;margin-right:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+#ttl h1{font-size:19px}
+#ttl span{color:var(--muted);font-size:13px}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{background:none;border:0;padding:0 12px;min-height:40px;min-width:40px;color:var(--muted);font-weight:600}
+.seg button[aria-pressed=true]{background:var(--blue);color:#fff}
+.btn{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:40px;padding:0 14px;font-weight:600}
+.btn.pri{background:var(--cyan);color:#06202a;border:0}
+.btn:disabled{opacity:.45;cursor:default}
+@media (pointer:coarse){.seg button,.btn{min-height:44px}}
+</style>
+<header id="top">
+  <div id="ttl"><h1>Thimphu drone flight simulator</h1><span id="sub">Loading the valley…</span></div>
+  <div class="seg" role="group" aria-label="Control"><button id="b-auto" aria-pressed="true" title="Autopilot (M)">Autopilot</button><button id="b-man" aria-pressed="false" title="Fly it yourself (M)">Manual</button></div>
+  <div class="seg" role="group" aria-label="Time speed" id="speeds"></div>
+  <div class="seg" role="group" aria-label="Camera" id="cams"></div>
+  <button class="btn" id="b-pause" title="Pause (P)">Pause</button>
+  <button class="btn" id="b-mission">Mission</button>
+</header>
+
+<style>
+.pan{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.pan h2{font-size:14px;font-weight:700;color:var(--muted);font-family:"Red Hat Text",system-ui,sans-serif}
+.rows{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;align-items:baseline}
+.rows dt{color:var(--muted);font-size:13px}
+.rows dd{margin:0;text-align:right;font-weight:600;font-size:15px}
+.big{font-family:"Red Hat Display",system-ui,sans-serif;font-weight:800;font-size:28px;line-height:1}
+#fl{left:12px;top:86px;width:236px}
+#ms{right:12px;top:86px;width:272px}
+.bar{position:relative;height:12px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--cyan);border-radius:6px}
+.bar b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--yellow)}
+.ok{color:var(--cyan)}.bad{color:var(--red)}.warn{color:var(--yellow)}
+#ev{list-style:none;margin:0;padding:0;font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:2px;max-height:132px;overflow:hidden}
+#ev li span{color:var(--ink);margin-right:6px}
+.lift{display:flex;gap:10px;align-items:center}
+.lift .bar{flex:1}
+</style>
+<section class="pan" id="fl" aria-label="Flight">
+  <div style="display:flex;justify-content:space-between;align-items:end"><div><div class="big" id="h-alt">—</div><span style="color:var(--muted);font-size:13px">m above sea level</span></div><div style="text-align:right"><div class="big" id="h-agl">—</div><span style="color:var(--muted);font-size:13px">m above ground</span></div></div>
+  <dl class="rows fr">
+    <dt>Ground speed</dt><dd id="h-gs">—</dd>
+    <dt>Airspeed</dt><dd id="h-as">—</dd>
+    <dt>Climb</dt><dd id="h-vz">—</dd>
+    <dt>Heading</dt><dd id="h-hdg">—</dd>
+    <dt>Flying as</dt><dd id="h-mode">—</dd>
+  </dl>
+  <h2>Thin air</h2>
+  <dl class="rows tr">
+    <dt>Air density</dt><dd id="h-sig">—</dd>
+    <dt>Density altitude</dt><dd id="h-da">—</dd>
+    <dt>Air temperature</dt><dd id="h-tmp">—</dd>
+  </dl>
+  <div class="lift"><span style="font-size:13px;color:var(--muted)">Thrust used</span><div class="bar" aria-hidden="true"><i id="h-thr"></i></div><span id="h-thrv" style="font-weight:600;width:44px;text-align:right">—</span></div>
+  <div style="font-size:13px;color:var(--muted)" id="h-liftnote"></div>
+</section>
+
+<section class="pan" id="ms" aria-label="Mission">
+  <div><h3 id="m-ac" style="font-size:18px">—</h3><span id="m-rt" style="color:var(--muted);font-size:13px">—</span></div>
+  <div><div style="display:flex;justify-content:space-between;align-items:baseline"><span class="big" id="m-batt">—</span><span id="m-rate" style="color:var(--muted);font-size:13px">—</span></div>
+    <div class="bar" style="margin-top:6px" aria-hidden="true"><i id="m-bar"></i><b style="left:25%"></b></div>
+    <span style="color:var(--muted);font-size:13px">battery left · the yellow line is the 25% reserve</span></div>
+  <dl class="rows">
+    <dt>Phase</dt><dd id="m-ph">—</dd>
+    <dt>Cargo</dt><dd id="m-pay">—</dd>
+    <dt>To destination</dt><dd id="m-dd">—</dd>
+    <dt>To home</dt><dd id="m-dh">—</dd>
+    <dt>Flight time</dt><dd id="m-t">—</dd>
+    <dt>Radio, DHI</dt><dd id="m-r1">—</dd>
+    <dt>Radio, FabLab</dt><dd id="m-r2">—</dd>
+    <dt>Wind</dt><dd id="m-w">—</dd>
+  </dl>
+  <ul id="ev" aria-live="polite"></ul>
+</section>
+
+<style>
+#warn{position:fixed;left:50%;top:86px;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none;max-width:min(480px,calc(100vw - 560px))}
+#warn div{background:var(--yellow);color:#2a2400;font-weight:700;padding:6px 14px;border-radius:8px;text-align:center}
+#warn div.r{background:var(--red);color:#fff}
+#bot{position:fixed;left:12px;right:270px;bottom:12px;display:flex;gap:12px;align-items:stretch}
+#prof{flex:1;height:118px;padding:8px 10px}
+#prof canvas{width:100%;height:100%;display:block}
+#mini{position:fixed;right:12px;bottom:12px;width:246px;height:170px;padding:0;overflow:hidden}
+#mini canvas{width:100%;height:100%;display:block}
+#keys{position:fixed;left:12px;bottom:142px;font-size:13px;color:var(--muted);max-width:236px;padding:10px 12px}
+#keys b{color:var(--ink);font-weight:600}
+</style>
+<div id="warn" aria-live="assertive"></div>
+<div id="bot"><section class="pan" id="prof" aria-label="Route profile"><canvas id="pc"></canvas></section></div>
+<section class="pan" id="mini" aria-label="Map"><canvas id="mc"></canvas></section>
+<section class="pan" id="keys" hidden>
+  <div><b>W S</b> climb, descend · <b>A D</b> turn</div>
+  <div><b>Arrows</b> fly forward, back, sideways</div>
+  <div><b>T</b> switch hover / wing-borne · <b>M</b> autopilot</div>
+  <div><b>C</b> camera · <b>P</b> pause · gamepad works too</div>
+</section>
+
+<style>
+.stick{position:fixed;bottom:150px;width:132px;height:132px;border-radius:50%;background:rgba(9,17,44,.5);border:1px solid var(--line);touch-action:none;display:none}
+.stick i{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(79,193,198,.7)}
+#stL{left:24px}#stR{right:24px}
+body.touch.manual .stick{display:block}
+</style>
+<div class="stick" id="stL" aria-label="Left stick: climb and turn"><i></i></div>
+<div class="stick" id="stR" aria-label="Right stick: forward and sideways"><i></i></div>
+
+<style>
+dialog{border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:14px;padding:0;width:min(760px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
+dialog::backdrop{background:rgba(5,10,28,.55)}
+.dlg{padding:20px 22px;display:flex;flex-direction:column;gap:16px;overflow:auto;max-height:calc(100dvh - 26px)}
+.dlg h2{font-size:30px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+label.f{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--muted)}
+label.f select,label.f input[type=number]{background:#0b1433;border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 10px;font-size:16px;color:var(--ink)}
+input[type=range]{width:100%;accent-color:var(--cyan);min-height:32px}
+.radios{display:flex;flex-wrap:wrap;gap:6px}
+.radios label{display:flex;align-items:center;gap:6px;background:#0b1433;border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 12px;color:var(--ink);font-size:15px;cursor:pointer}
+.radios input{accent-color:var(--cyan)}
+.note{background:rgba(79,193,198,.1);border-left:3px solid var(--cyan);padding:10px 12px;border-radius:6px;font-size:14px}
+.note.bad{background:rgba(232,69,44,.12);border-color:var(--red);color:var(--ink)}
+.note.warn{background:rgba(247,228,99,.1);border-color:var(--yellow);color:var(--ink)}
+.acts{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.small{font-size:13px;color:var(--muted)}
+#deb .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+#deb .stats div{background:#0b1433;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+#deb .stats b{display:block;font-family:"Red Hat Display",sans-serif;font-size:24px;font-weight:800}
+#deb .stats span{font-size:13px;color:var(--muted)}
+</style>
+<dialog id="setup" aria-labelledby="setup-h">
+  <form class="dlg" id="setup-f" method="dialog">
+    <div><h2 id="setup-h">Plan a flight</h2><p class="small" style="margin:6px 0 0">Real terrain and imagery: lift and battery use change with the thin air, second by second. Contains modified Copernicus Sentinel data (25 October 2026) and the Copernicus DEM GLO-30. Buildings, roads and rivers: Overture Maps, © OpenStreetMap contributors (ODbL), with Microsoft and Google footprints; building heights are estimated from footprint size.</p></div>
+    <div class="grid2">
+      <label class="f">Aircraft<select id="s-ac"></select></label>
+      <label class="f">Route<select id="s-rt"></select></label>
+    </div>
+    <div id="s-acnote" class="small"></div>
+    <div class="grid2">
+      <div><span class="small">Conditions</span><div class="radios" role="radiogroup"><label><input type="radio" name="season" id="s-sum" value="summer" checked>Summer afternoon, 26 °C</label><label><input type="radio" name="season" id="s-win" value="winter">Winter morning, −2 °C</label></div></div>
+      <div><span class="small">Trip</span><div class="radios" role="radiogroup"><label><input type="radio" name="trip" id="s-rnd" value="round" checked>There and back</label><label><input type="radio" name="trip" id="s-one" value="one">One way, land there</label></div></div>
+    </div>
+    <div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span class="small">Cargo</span><span><b id="s-payv" style="font-size:18px">0</b> kg <span class="small" id="s-paymax"></span></span></div>
+      <input type="range" id="s-pay" min="0" max="1" step="0.01" value="0" aria-label="Cargo in kg">
+      <div class="acts" style="justify-content:flex-start"><button type="button" class="btn" id="s-paybest">Use the most it can carry</button><button type="button" class="btn" id="s-pay0">No cargo</button></div>
+    </div>
+    <div id="s-pred" class="note"></div>
+    <p class="small" style="margin:0">The route matrix is in the <a href="https://claude.ai/artifact/ERYhVrdU8nRSTZAbvRbGgB" style="color:var(--cyan)">drone routes dashboard</a>; its numbers come from this simulator's autopilot flying every route with no wind.</p>
+    <div class="grid2">
+      <label class="f">Wind<select id="s-wind"><option value="0">Calm</option><option value="4">Light, 4 m/s</option><option value="8">Afternoon valley wind, 8 m/s</option><option value="12">Strong, 12 m/s</option></select></label>
+      <label class="f">Wind from<select id="s-wdir"><option value="190">South, up the valley</option><option value="10">North, down the valley</option><option value="270">West</option><option value="90">East</option></select></label>
+      <label class="f">Control<select id="s-ctl"><option value="auto">Autopilot flies the route</option><option value="man">I fly it</option></select></label>
+      <label class="f">Terrain detail<select id="s-det"><option value="1">High, 30 m</option><option value="2">Lighter, 60 m</option></select></label>
+    </div>
+    <div class="acts"><button type="button" class="btn" id="s-close">Close</button><button type="submit" class="btn pri" id="s-fly">Fly</button></div>
+  </form>
+</dialog>
+
+<dialog id="deb" aria-labelledby="deb-h">
+  <div class="dlg">
+    <div><h2 id="deb-h">—</h2><p id="deb-p" style="margin:8px 0 0"></p></div>
+    <div class="stats" id="deb-s"></div>
+    <div id="deb-cmp" class="note"></div>
+    <div id="deb-w" class="small"></div>
+    <div class="acts"><button type="button" class="btn" id="d-copy">Copy flight log</button><button type="button" class="btn" id="d-plan">Change mission</button><button type="button" class="btn pri" id="d-again">Fly again</button></div>
+  </div>
+</dialog>
+
+<style>
+#load{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);z-index:5}
+#load div{width:min(420px,80vw);display:flex;flex-direction:column;gap:10px}
+#load p{margin:0;color:var(--muted)}
+#toast{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:8px 14px;border-radius:8px;opacity:0;transition:opacity .3s;pointer-events:none}
+@media (max-width:900px){
+  #fl{top:auto;bottom:12px;left:12px;width:auto;right:auto;padding:8px 10px}
+  #fl h2,#fl .fr,#fl #h-liftnote{display:none}
+  #fl .tr{gap:0 10px}#fl .tr dt,#fl .tr dd{font-size:13px}
+  #fl .tr dt:nth-of-type(3),#fl .tr dd:nth-of-type(3){display:none}
+  #fl .big{font-size:20px}
+  #ms{top:auto;bottom:12px;right:12px;width:min(230px,46vw);padding:8px 10px}
+  #ms .rows,#ms #ev,#ms h3+span,#ms span.small{display:none}
+  #ms .big{font-size:20px}
+  #bot,#keys{display:none}
+  #mini{top:auto;bottom:auto;top:140px;right:12px;width:150px;height:104px}
+  #warn{max-width:calc(100vw - 24px);top:auto;bottom:130px}
+  #ttl h1{font-size:16px}
+  #ttl{padding:6px 10px}
+  .stick{bottom:110px}
+}
+</style>
+<div id="load" role="status"><div><h2 style="font-size:28px">Thimphu drone flight simulator</h2><p id="load-t">Loading terrain…</p><div class="bar"><i id="load-b" style="width:0"></i></div></div></div>
+<div id="toast" role="status"></div>
+
+<script src="/core.js"></script>
+<script type="module">
+import * as THREE from '/vendor/three/three.module.min.js';
+{
+const $ = (id) => document.getElementById(id);
+const C = window.SimCore, DEG = Math.PI / 180;
+const fmt = (v, d = 0) => Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const mmss = (t) => { t = Math.max(0, Math.round(t)); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
+const store = { get(k, d) { try { const v = localStorage.getItem('thimphu-sim-' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('thimphu-sim-' + k, JSON.stringify(v)); } catch (e) {} } };
+function toast(t) { const el = $('toast'); el.textContent = t; el.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(() => (el.style.opacity = 0), 2200); }
+
+/* ---------------- loading ---------------- */
+const prog = { got: 0, total: 9e6 };
+function showProg(label) { $('load-t').textContent = label + ' ' + fmt(prog.got / 1e6, 1) + ' MB'; $('load-b').style.width = Math.min(100, 100 * prog.got / prog.total) + '%'; }
+async function bytes(url, label) {
+  const r = await fetch(url); if (!r.ok) throw new Error(label + ' did not load (' + r.status + ')');
+  if (!r.body) { const b = new Uint8Array(await r.arrayBuffer()); prog.got += b.length; showProg(label); return b; }
+  const rd = r.body.getReader(), parts = []; let n = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; prog.got += value.length; showProg(label); }
+  const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out;
+}
+async function decodePNG(b) { // 8-bit RGB/RGBA, not interlaced
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength); let p = 8, w = 0, h = 0, ct = 2; const idat = [];
+  while (p < b.length) {
+    const len = dv.getUint32(p), type = String.fromCharCode(b[p + 4], b[p + 5], b[p + 6], b[p + 7]);
+    if (type === 'IHDR') { w = dv.getUint32(p + 8); h = dv.getUint32(p + 12); ct = b[p + 17]; }
+    else if (type === 'IDAT') idat.push(b.subarray(p + 8, p + 8 + len));
+    else if (type === 'IEND') break;
+    p += 12 + len;
+  }
+  const raw = new Uint8Array(await new Response(new Blob(idat).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+  const bpp = ct === 6 ? 4 : ct === 0 ? 1 : 3, st = w * bpp, out = new Uint8Array(h * st);
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (st + 1)], src = y * (st + 1) + 1, d = y * st;
+    for (let x = 0; x < st; x++) {
+      const a = x >= bpp ? out[d + x - bpp] : 0, bb = y ? out[d - st + x] : 0, c = x >= bpp && y ? out[d - st + x - bpp] : 0;
+      let v = raw[src + x];
+      if (f === 1) v += a; else if (f === 2) v += bb; else if (f === 3) v += (a + bb) >> 1;
+      else if (f === 4) { const pp = a + bb - c, pa = Math.abs(pp - a), pb = Math.abs(pp - bb), pc = Math.abs(pp - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? bb : c; }
+      out[d + x] = v & 255;
+    }
+  }
+  return { w, h, bpp, data: out };
+}
+
+let world, H, terrain, groundImg, city;
+async function load() {
+  const wj = await bytes('data/world.json', 'Loading routes and aircraft…');
+  world = JSON.parse(new TextDecoder().decode(wj));
+  const tp = await bytes('data/terrain.png', 'Loading terrain…');
+  const img = await decodePNG(tp);
+  const g = world.grid; H = new Float32Array(g.rows * g.cols);
+  for (let i = 0; i < H.length; i++) H[i] = (img.data[i * img.bpp] * 256 + img.data[i * img.bpp + 1]) / 10 + 1000;
+  terrain = new C.Terrain(g, H);
+  const cj = await bytes('data/city.json', 'Loading buildings and roads…');
+  city = JSON.parse(new TextDecoder().decode(cj)); terrain.addCity(city);
+  const gb = await bytes('data/ground.jpg', 'Loading ground imagery…');
+  groundImg = await createImageBitmap(new Blob([gb], { type: 'image/jpeg' }), { imageOrientation: 'flipY' });
+}
+
+/* ---------------- 3D scene ---------------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+let shaderFail = false;
+if (renderer.debug) renderer.debug.onShaderError = (gl, prog, vs, fs) => { shaderFail = true; console.warn('shader fallback:', gl.getShaderInfoLog(fs) || gl.getShaderInfoLog(vs) || gl.getProgramInfoLog(prog)); };
+$('view').append(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 90000);
+const SKY = { summer: [0x9db7d4, 0x5f86c0], winter: [0xb8d0ea, 0x3f6fb8] };
+scene.fog = new THREE.Fog(0xa9bfd8, 4000, 52000);
+const hemi = new THREE.HemisphereLight(0xdfe9ff, 0x4a5a3a, 1.4); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.2); scene.add(sun);
+const P = (x, y, z) => new THREE.Vector3(x, z, -y);   // sim (east, north, up) -> three
+let skyMat;
+{
+  skyMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { top: { value: new THREE.Color(0x5f86c0) }, bot: { value: new THREE.Color(0xa9bfd8) } },
+    vertexShader: 'varying vec3 vp; void main(){ vp = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 bot; varying vec3 vp; void main(){ float t = clamp(vp.y*2.2+0.05,0.0,1.0); gl_FragColor = vec4(mix(bot,top,t),1.0); }' });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(80000, 32, 16), skyMat); sky.renderOrder = -1; sky.frustumCulled = false;
+  scene.add(sky); scene.userData.sky = sky;
+}
+let terrainGroup = null, groundTex = null, terrainStride = 0, tMat = null;
+function noiseTex() { // tileable value noise, two octaves in two channels
+  const N = 256, d = new Uint8Array(N * N * 4), r = (i, j, s) => { let h = (i * 374761393 + j * 668265263 + s * 2147483647) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const vn = (x, y, f, s) => { const X = x * f / N, Y = y * f / N, i = Math.floor(X), j = Math.floor(Y), fx = X - i, fy = Y - j, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = (a) => ((a % f) + f) % f;
+    return (r(w(i), w(j), s) * (1 - u) + r(w(i + 1), w(j), s) * u) * (1 - v) + (r(w(i), w(j + 1), s) * (1 - u) + r(w(i + 1), w(j + 1), s) * u) * v; };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const k = (y * N + x) * 4;
+    d[k] = 255 * (0.5 * vn(x, y, 32, 1) + 0.3 * vn(x, y, 64, 2) + 0.2 * vn(x, y, 128, 3));
+    d[k + 1] = 255 * (0.6 * vn(x, y, 8, 4) + 0.4 * vn(x, y, 16, 5)); d[k + 2] = 0; d[k + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+}
+function terrainMaterial() {
+  if (tMat) return tMat;
+  // sun of the satellite pass (late morning, from the south-east) so the added shading agrees with the picture's own shadows
+  const az = 148 * DEG, el = 46 * DEG;
+  tMat = new THREE.ShaderMaterial({
+    fog: true, side: THREE.DoubleSide,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: null }, detail: { value: null }, sunDir: { value: new THREE.Vector3() }, camPos: { value: new THREE.Vector3() } }]),
+    vertexShader: `#include <common>
+#include <fog_pars_vertex>
+#include <logdepthbuf_pars_vertex>
+varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+void main(){ vUv = uv; vN = normal; vW = (modelMatrix * vec4(position, 1.0)).xyz;
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;
+  #include <logdepthbuf_vertex>
+  #include <fog_vertex>
+}`,
+    fragmentShader: `#include <common>
+#include <fog_pars_fragment>
+#include <logdepthbuf_pars_fragment>
+uniform sampler2D map; uniform sampler2D detail; uniform vec3 sunDir; uniform vec3 camPos;
+varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+void main(){
+  #include <logdepthbuf_fragment>
+  vec3 c = texture2D(map, vUv).rgb;
+  float d = max(dot(normalize(vN), sunDir), 0.0);
+  c *= 0.72 + 0.46 * d;
+  float k = 1.0 - smoothstep(120.0, 3000.0, length(vW - camPos));
+  float n1 = texture2D(detail, vW.xz / 41.0).r, n2 = texture2D(detail, vW.xz / 233.0).g;
+  c *= 1.0 + k * ((n1 - 0.5) * 0.55 + (n2 - 0.5) * 0.35);
+  gl_FragColor = vec4(c, 1.0);
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}` });
+  tMat.uniforms.map.value = groundTex; tMat.uniforms.detail.value = noiseTex();
+  tMat.uniforms.sunDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+  return tMat;
+}
+function buildTerrain(stride) {
+  if (terrainGroup && terrainStride === stride) return;
+  if (terrainGroup) { scene.remove(terrainGroup); terrainGroup.traverse((o) => o.geometry && o.geometry.dispose()); }
+  terrainStride = stride;
+  if (!groundTex) {
+    groundTex = new THREE.Texture(groundImg); groundTex.colorSpace = THREE.SRGBColorSpace; groundTex.flipY = false;
+    groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy(); groundTex.generateMipmaps = true; groundTex.minFilter = THREE.LinearMipmapLinearFilter; groundTex.needsUpdate = true;
+  }
+  const mat = terrainMaterial();
+  const g = world.grid, R = g.rows, Cc = g.cols, CH = 120, nr = Math.floor((R - 1) / stride), nc = Math.floor((Cc - 1) / stride);
+  terrainGroup = new THREE.Group();
+  for (let r0 = 0; r0 < nr; r0 += CH) for (let c0 = 0; c0 < nc; c0 += CH) {
+    const rr = Math.min(CH, nr - r0), cc = Math.min(CH, nc - c0), vc = cc + 1, vr = rr + 1;
+    const pos = new Float32Array(vr * vc * 3), uv = new Float32Array(vr * vc * 2), nor = new Float32Array(vr * vc * 3);
+    for (let i = 0; i < vr; i++) for (let j = 0; j < vc; j++) {
+      const gr = (r0 + i) * stride, gc = (c0 + j) * stride, k = i * vc + j;
+      pos[k * 3] = g.x0 + gc * g.dx; pos[k * 3 + 1] = H[gr * Cc + gc]; pos[k * 3 + 2] = -(g.y0 - gr * g.dy);
+      uv[k * 2] = gc / (Cc - 1); uv[k * 2 + 1] = 1 - gr / (R - 1);
+      const cl = Math.max(gc - 1, 0), cr = Math.min(gc + 1, Cc - 1), ru = Math.max(gr - 1, 0), rd = Math.min(gr + 1, R - 1);
+      const sx = (H[gr * Cc + cr] - H[gr * Cc + cl]) / ((cr - cl) * g.dx), sz = (H[rd * Cc + gc] - H[ru * Cc + gc]) / ((rd - ru) * g.dy);
+      const il = 1 / Math.hypot(sx, 1, sz); nor[k * 3] = -sx * il; nor[k * 3 + 1] = il; nor[k * 3 + 2] = -sz * il;
+    }
+    const idx = new Uint16Array(rr * cc * 6); let q = 0;
+    for (let i = 0; i < rr; i++) for (let j = 0; j < cc; j++) { const a = i * vc + j, b = a + 1, c = a + vc, d = c + 1; idx[q++] = a; idx[q++] = c; idx[q++] = b; idx[q++] = b; idx[q++] = c; idx[q++] = d; }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    geo.computeBoundingSphere();
+    terrainGroup.add(new THREE.Mesh(geo, mat));
+  }
+  scene.add(terrainGroup);
+}
+
+/* town: buildings, roads, rivers and lakes from Overture Maps (OpenStreetMap-based) */
+const cityGroup = new THREE.Group(); scene.add(cityGroup);
+function meshH(x, y) { // height on the rendered terrain mesh, same triangle split as buildTerrain
+  const g = world.grid, st = terrainStride || 1, R = g.rows, Cc = g.cols;
+  let c = (x - g.x0) / (g.dx * st), r = (g.y0 - y) / (g.dy * st); const nc = Math.floor((Cc - 1) / st), nr = Math.floor((R - 1) / st);
+  c = clamp(c, 0, nc - 0.001); r = clamp(r, 0, nr - 0.001);
+  const c0 = c | 0, r0 = r | 0, fc = c - c0, fr = r - r0, h = (rr, cc) => H[rr * st * Cc + cc * st];
+  const a = h(r0, c0), b = h(r0, c0 + 1), cc = h(r0 + 1, c0), d = h(r0 + 1, c0 + 1);
+  return fc + fr <= 1 ? a + (b - a) * fc + (cc - a) * fr : d + (cc - d) * (1 - fc) + (b - d) * (1 - fr);
+}
+function ring(L, k) { const a = L.start[k], b = k + 1 < L.start.length ? L.start[k + 1] : L.coords.length / 2, pts = []; for (let i = a; i < b; i++) pts.push([L.coords[2 * i] / 10, L.coords[2 * i + 1] / 10]); return pts; }
+function buildCity() {
+  for (const ch of [...cityGroup.children]) { cityGroup.remove(ch); ch.geometry.dispose(); }
+  const TILE = 2000, tiles = new Map(), get = (x, y) => { const k = Math.floor(x / TILE) + ',' + Math.floor(y / TILE); let t = tiles.get(k); if (!t) { t = { p: [], n: [], c: [], cx: (Math.floor(x / TILE) + 0.5) * TILE, cy: (Math.floor(y / TILE) + 0.5) * TILE }; tiles.set(k, t); } return t; };
+  const B = city.buildings, col = new THREE.Color(), wall = new THREE.Color();
+  for (let k = 0; k < B.base.length; k++) {
+    const pts = ring(B, k), base = B.base[k] / 10, top = base + B.height[k] / 10;
+    let cx = 0, cy = 0; for (const [x, y] of pts) { cx += x; cy += y; } cx /= pts.length; cy /= pts.length;
+    const t = get(cx, cy), v = 0.86 + 0.1 * hash2(k, 7);
+    wall.setRGB(0.95 * v, 0.91 * v, 0.83 * v, THREE.SRGBColorSpace);
+    col.setHex(B.color[k], THREE.SRGBColorSpace);
+    for (let i = 0; i < pts.length; i++) {
+      const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length], dx = x2 - x1, dy = y2 - y1, l = Math.hypot(dx, dy) || 1, nx = dy / l, nz = dx / l;
+      const q = [[x1, base, -y1], [x2, base, -y2], [x2, top, -y2], [x1, base, -y1], [x2, top, -y2], [x1, top, -y1]];
+      for (const [a, b, c] of q) { t.p.push(a, b, c); t.n.push(nx, 0, nz); t.c.push(wall.r, wall.g, wall.b); }
+    }
+    const tri = THREE.ShapeUtils.triangulateShape(pts.map(([x, y]) => new THREE.Vector2(x, y)), []);
+    for (const f of tri) for (const i of [f[0], f[2], f[1]]) { t.p.push(pts[i][0], top, -pts[i][1]); t.n.push(0, 1, 0); t.c.push(col.r, col.g, col.b); }
+  }
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  for (const t of tiles.values()) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(t.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(t.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(t.c, 3));
+    g.computeBoundingSphere(); const m = new THREE.Mesh(g, mat); m.userData.tile = [t.cx, t.cy]; cityGroup.add(m);
+  }
+  // roads and rivers as ribbons draped on the terrain mesh; lakes as flat surfaces
+  const ribbons = (L, colorOf, lift) => {
+    const p = [], c = [], cc = new THREE.Color();
+    for (let k = 0; k < L.width.length; k++) {
+      const raw = ring(L, k), w = L.width[k] / 2, pts = [];
+      for (let i = 0; i < raw.length - 1; i++) { const [x1, y1] = raw[i], [x2, y2] = raw[i + 1], n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 9)); for (let j = 0; j < n; j++) pts.push([x1 + (x2 - x1) * j / n, y1 + (y2 - y1) * j / n]); }
+      pts.push(raw[raw.length - 1]); if (pts.length < 2) continue;
+      cc.setHex(colorOf(L.kind[k]), THREE.SRGBColorSpace);
+      const side = pts.map((q, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [-dy / l * w, dx / l * w]; });
+      for (let i = 0; i < pts.length - 1; i++) {
+        const v = (j, s) => { const x = pts[j][0] + s * side[j][0], y = pts[j][1] + s * side[j][1]; return [x, meshH(x, y) + lift, -y]; };
+        const A = v(i, 1), B2 = v(i, -1), C2 = v(i + 1, 1), D = v(i + 1, -1);
+        for (const q of [A, B2, C2, B2, D, C2]) { p.push(...q); c.push(cc.r, cc.g, cc.b); }
+      }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+    m.userData.flat = true; cityGroup.add(m);
+  };
+  ribbons(city.roads, (kind) => (kind ? 0x9c8a6c : 0x55585e), 0.45);
+  ribbons(city.rivers, () => 0x3d6478, 0.35);
+  { const p = [], L = city.lakes;
+    for (let k = 0; k < L.z.length; k++) { const pts = ring(L, k), z = L.z[k] / 10, tri = THREE.ShapeUtils.triangulateShape(pts.map(([x, y]) => new THREE.Vector2(x, y)), []); for (const f of tri) for (const i of [f[0], f[2], f[1]]) p.push(pts[i][0], z, -pts[i][1]); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); g.computeBoundingSphere();
+    cityGroup.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0x3d6478, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }))); }
+}
+function updCity() { // draw buildings only within 9 km of the camera
+  const cx = camera.position.x, cy = -camera.position.z;
+  for (const m of cityGroup.children) if (m.userData.tile) m.visible = Math.hypot(m.userData.tile[0] - cx, m.userData.tile[1] - cy) < 9000;
+}
+
+/* forest: low-poly conifers near the aircraft wherever the satellite picture shows forest */
+let forest = null, treeMesh = null, treeAt = null, treeT = 0;
+const TREEMAX = 26000, TREE_R = 950, TREE_SP = 10;
+function buildForestMask() {
+  const w = 2048, h = Math.round(2048 * groundImg.height / groundImg.width), cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(groundImg, 0, 0, w, h);
+  const px = x.getImageData(0, 0, w, h).data, m = new Uint8Array(w * h), col = new Uint8Array(w * h * 3);
+  for (let i = 0; i < w * h; i++) {
+    const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2];
+    m[i] = g > r * 1.06 && g > b * 1.12 && r + g + b < 360 ? Math.min(255, 120 + 2 * (g - r)) : 0;
+    col[i * 3] = r; col[i * 3 + 1] = g; col[i * 3 + 2] = b;
+  }
+  forest = { w, h, m, col };
+}
+function hash2(i, j) { let h = (i * 73856093) ^ (j * 19349663); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+function updTrees(now) {
+  if (!forest || !sim) return;
+  if (!treeMesh) {
+    const g = new THREE.ConeGeometry(0.3, 0.92, 7, 1); g.translate(0, 0.54, 0);
+    treeMesh = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: 0xffffff }), TREEMAX);
+    treeMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(TREEMAX * 3), 3); treeMesh.frustumCulled = false; scene.add(treeMesh);
+  }
+  const s = sim.s, cx = s.x, cy = s.y, agl = camera.position.y - terrain.at(camera.position.x, -camera.position.z);
+  treeMesh.visible = agl < 900;
+  if (!treeMesh.visible || now - treeT < 300) return;
+  if (treeAt && Math.hypot(cx - treeAt.x, cy - treeAt.y) < 120) return;
+  treeT = now; treeAt = { x: cx, y: cy };
+  const gr = world.grid, W = (gr.cols - 1) * gr.dx, Hh = (gr.rows - 1) * gr.dy, M = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
+  let n = 0; const i0 = Math.floor((cx - TREE_R) / TREE_SP), i1 = Math.ceil((cx + TREE_R) / TREE_SP), j0 = Math.floor((cy - TREE_R) / TREE_SP), j1 = Math.ceil((cy + TREE_R) / TREE_SP);
+  for (let i = i0; i <= i1 && n < TREEMAX; i++) for (let j = j0; j <= j1 && n < TREEMAX; j++) {
+    const hx = hash2(i, j), hy = hash2(j + 7, i - 3), x = (i + hx) * TREE_SP, y = (j + hy) * TREE_SP;
+    if ((x - cx) ** 2 + (y - cy) ** 2 > TREE_R * TREE_R) continue;
+    const u = (x - gr.x0) / W, v = (gr.y0 - y) / Hh; if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+    const mi = Math.round((1 - v) * (forest.h - 1)) * forest.w + Math.round(u * (forest.w - 1));
+    if (forest.m[mi] / 255 < hash2(i * 3 + 1, j * 5 + 2) || terrain.roof(x, y) > -1e8) continue;
+    const ht = 14 + 16 * hash2(i - 11, j + 13), top = meshH(x, y) + 0.3 * ht;
+    p.set(x, top - ht, -y); sc.set(ht * (0.8 + 0.4 * hx), ht, ht * (0.8 + 0.4 * hx)); q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, hy * 6.28);
+    M.compose(p, q, sc); treeMesh.setMatrixAt(n, M);
+    const k = 0.55 + 0.25 * hash2(j, i);
+    c.setRGB(forest.col[mi * 3] / 255 * k, forest.col[mi * 3 + 1] / 255 * k, forest.col[mi * 3 + 2] / 255 * k, THREE.SRGBColorSpace); treeMesh.setColorAt(n, c);
+    n++;
+  }
+  treeMesh.count = n; treeMesh.instanceMatrix.needsUpdate = true; treeMesh.instanceColor.needsUpdate = true;
+}
+
+/* landmarks: hub buildings, beacons, labels */
+const labels = [];
+function addLabel(text, pos, cls, maxD) { const el = document.createElement('div'); el.className = 'lab ' + (cls || ''); el.textContent = text; $('labels').append(el); labels.push({ el, pos, maxD: maxD || 30000 }); return el; }
+const markGroup = new THREE.Group(); scene.add(markGroup);
+function circleTex(fn) { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); fn(x); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
+const padTex = circleTex((x) => { x.fillStyle = '#2a3140'; x.fillRect(0, 0, 128, 128); x.strokeStyle = '#f7e463'; x.lineWidth = 8; x.beginPath(); x.arc(64, 64, 52, 0, 7); x.stroke(); x.fillStyle = '#f7e463'; x.font = 'bold 64px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('H', 64, 68); });
+const shadowTex = circleTex((x) => { const gr = x.createRadialGradient(64, 64, 4, 64, 64, 62); gr.addColorStop(0, 'rgba(0,0,0,0.85)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); });
+function buildMarks() {
+  for (const h of Object.values(world.hubs)) {
+    let lo = 1e9; for (let a = 0; a < 16; a++) lo = Math.min(lo, terrain.dsm(h.x + 9 * Math.cos(a), h.y + 9 * Math.sin(a)));
+    const ht = h.pad - lo + 2;
+    const b = new THREE.Mesh(new THREE.BoxGeometry(20, ht, 20), new THREE.MeshLambertMaterial({ color: 0xc9c2b4 }));
+    b.position.copy(P(h.x, h.y, h.pad - ht / 2 - 0.05)); markGroup.add(b);
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(18, 18), new THREE.MeshBasicMaterial({ map: padTex }));
+    top.rotation.x = -Math.PI / 2; top.position.copy(P(h.x, h.y, h.pad + 0.02)); markGroup.add(top);
+    addLabel(h.name, P(h.x, h.y, h.pad + 40), 'hub', 60000);
+  }
+  for (const d of Object.values(world.dests)) {
+    const geo = new THREE.BufferGeometry().setFromPoints([P(d.x, d.y, d.ground), P(d.x, d.y, d.ground + 140)]);
+    markGroup.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xf7e463 })));
+    d.lab = addLabel(d.name, P(d.x, d.y, d.ground + 150), '', 45000);
+  }
+}
+
+/* aircraft models (generic shapes by type) */
+const LOOK = {
+  fc100: { style: 'multi', span: 3.0, arms: 4, coax: 1, box: 1 }, fc30: { style: 'multi', span: 2.8, arms: 4, coax: 1, box: 1 },
+  m400: { style: 'multi', span: 1.5, arms: 4 }, m4t: { style: 'multi', span: 0.6, arms: 4 }, m4td: { style: 'multi', span: 0.65, arms: 4 },
+  mtm2: { style: 'multi', span: 1.2, arms: 4, box: 1 }, mtm3: { style: 'multi', span: 1.8, arms: 6, box: 1 },
+  wc198: { style: 'tilt', span: 2.0, len: 1.5 }, zp1: { style: 'plane', span: 3.3, len: 2.0 }, zp2: { style: 'vtol', span: 3.4, len: 2.6 },
+  avy: { style: 'vtol', span: 2.4, len: 1.6 }, qtrin: { style: 'vtol', span: 2.4, len: 1.1 }, wray: { style: 'tail', span: 1.8, len: 0.9 },
+  wraystd: { style: 'tail', span: 1.8, len: 0.9 }, cw20e: { style: 'vtol', span: 3.6, len: 2.2 }, cw25: { style: 'vtol', span: 4.4, len: 2.6 },
+  dqevo: { style: 'vtol', span: 2.7, len: 1.4 },
+};
+const mBody = new THREE.MeshStandardMaterial({ color: 0xe8ebf0, roughness: 0.55, metalness: 0.1 });
+const mDark = new THREE.MeshStandardMaterial({ color: 0x2b313c, roughness: 0.6 });
+const mAcc = new THREE.MeshStandardMaterial({ color: 0x4fc1c6, roughness: 0.5 });
+const mCargo = new THREE.MeshStandardMaterial({ color: 0xf7e463, roughness: 0.7 });
+const mDisc = new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
+function box(w, h, l, m) { return new THREE.Mesh(new THREE.BoxGeometry(w, h, l), m); }
+function rotor(r) {
+  const g = new THREE.Group(); const d = new THREE.Mesh(new THREE.CircleGeometry(r, 24), mDisc); d.rotation.x = -Math.PI / 2; g.add(d);
+  const bl = box(r * 2, r * 0.02 + 0.004, r * 0.14, mDark); g.add(bl); g.userData.blade = bl; return g;
+}
+function buildModel(id) {
+  const L = LOOK[id] || { style: 'multi', span: 1, arms: 4 }, root = new THREE.Group(), att = new THREE.Group(), body = new THREE.Group();
+  root.add(att); att.add(body); att.rotation.order = 'YXZ';
+  const rotors = [], s = L.span; let cargo = null;
+  if (L.style === 'multi') {
+    body.add(box(s * 0.28, s * 0.12, s * 0.34, mBody));
+    const top = box(s * 0.16, s * 0.05, s * 0.18, mAcc); top.position.y = s * 0.08; body.add(top);
+    for (let i = 0; i < L.arms; i++) {
+      const a = (i + 0.5) / L.arms * 2 * Math.PI, ax = Math.sin(a) * s * 0.42, az = Math.cos(a) * s * 0.42;
+      const arm = box(s * 0.035, s * 0.035, s * 0.42, mDark); arm.position.set(ax / 2, 0, az / 2); arm.rotation.y = a; body.add(arm);
+      const rr = L.arms === 6 ? s * 0.16 : s * 0.2;
+      const r1 = rotor(rr); r1.position.set(ax, s * 0.05, az); body.add(r1); rotors.push(r1);
+      if (L.coax) { const r2 = rotor(rr); r2.position.set(ax, -s * 0.04, az); body.add(r2); rotors.push(r2); }
+    }
+    for (const sx of [-1, 1]) { const leg = box(s * 0.02, s * 0.16, s * 0.3, mDark); leg.position.set(sx * s * 0.12, -s * 0.11, 0); body.add(leg); }
+    if (L.box) { cargo = box(s * 0.2, s * 0.14, s * 0.24, mCargo); cargo.position.y = -s * 0.16; body.add(cargo); }
+  } else {
+    const len = L.len, fus = new THREE.Mesh(new THREE.CylinderGeometry(len * 0.09, len * 0.06, len, 12), mBody);
+    fus.rotation.x = Math.PI / 2; body.add(fus);
+    const wing = box(s, len * 0.035, len * 0.22, mBody); wing.position.set(0, len * 0.04, -len * 0.02); body.add(wing);
+    const tipL = box(s * 0.06, len * 0.04, len * 0.2, mAcc); tipL.position.set(-s / 2, len * 0.04, -len * 0.02); body.add(tipL);
+    const tipR = tipL.clone(); tipR.position.x = s / 2; body.add(tipR);
+    if (L.style !== 'tail') {
+      const ht = box(s * 0.32, len * 0.025, len * 0.12, mBody); ht.position.set(0, len * 0.04, len * 0.46); body.add(ht);
+      const vt = box(len * 0.025, len * 0.18, len * 0.12, mBody); vt.position.set(0, len * 0.12, len * 0.46); body.add(vt);
+      const pr = rotor(len * 0.14); pr.rotation.x = Math.PI / 2; pr.position.set(0, 0, len * 0.52); body.add(pr); rotors.push(pr); pr.userData.pusher = 1;
+    }
+    if (L.style === 'vtol') for (const sx of [-1, 1]) {
+      const boom = box(len * 0.035, len * 0.035, len * 0.95, mDark); boom.position.set(sx * s * 0.25, len * 0.02, 0.05 * len); body.add(boom);
+      for (const sz of [-1, 1]) { const r = rotor(len * 0.17); r.position.set(sx * s * 0.25, len * 0.07, sz * len * 0.42 + 0.05 * len); body.add(r); rotors.push(r); r.userData.lift = 1; }
+    }
+    if (L.style === 'tilt') for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const r = rotor(len * 0.17); r.position.set(sx * s * 0.42, len * 0.06, sz * len * 0.18); body.add(r); rotors.push(r); r.userData.tilt = 1;
+    }
+    if (L.style === 'tail') for (const sx of [-1, 1]) { const r = rotor(len * 0.22); r.rotation.x = Math.PI / 2; r.position.set(sx * s * 0.25, len * 0.04, -len * 0.34); body.add(r); rotors.push(r); }
+  }
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
+  shadow.rotation.x = -Math.PI / 2; shadow.scale.setScalar(s * 1.3); scene.add(shadow);
+  root.userData = { att, rotors, cargo, shadow, look: L };
+  return root;
+}
+
+/* route line and trail */
+let routeLine = null, trail = null, trailN = 0, model = null, drops = [];
+const TRAILMAX = 8000;
+function buildRoute(sim) {
+  if (routeLine) { scene.remove(routeLine); routeLine.geometry.dispose(); }
+  const r = sim.route, pts = r.prof.map(([km, z]) => { const f = km / r.prof[r.prof.length - 1][0]; return P(r.x0 + (r.x1 - r.x0) * f, r.y0 + (r.y1 - r.y0) * f, z); });
+  const geo = new THREE.BufferGeometry().setFromPoints(pts);
+  routeLine = new THREE.Line(geo, new THREE.LineDashedMaterial({ color: 0x4fc1c6, dashSize: 40, gapSize: 25, transparent: true, opacity: 0.9 }));
+  routeLine.computeLineDistances(); scene.add(routeLine);
+  if (!trail) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAILMAX * 3), 3));
+    trail = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xf7e463 })); trail.frustumCulled = false; scene.add(trail);
+  }
+  trailN = 0; trail.geometry.setDrawRange(0, 0);
+  for (const d of Object.values(world.dests)) d.lab.classList.toggle('on', d.id === r.dest);
+}
+function pushTrail(s) {
+  const a = trail.geometry.attributes.position;
+  if (trailN >= TRAILMAX) { a.array.copyWithin(0, 3); trailN = TRAILMAX - 1; }
+  const v = P(s.x, s.y, s.z); a.array[trailN * 3] = v.x; a.array[trailN * 3 + 1] = v.y; a.array[trailN * 3 + 2] = v.z; trailN++;
+  a.needsUpdate = true; trail.geometry.setDrawRange(0, trailN);
+}
+
+/* ---------------- state ---------------- */
+let sim = null, cfg = null, paused = false, manual = false, speed = store.get('speed', 4), camMode = store.get('cam', 'chase');
+const orbit = { yaw: 0, pitch: 0, dist: 1, drag: null };
+let los = { dhi: true, fablab: true, n: 0, seen: 0 }, losT = 0, hudT = 0, trailT = 0, deb = false;
+const SPEEDS = [1, 4, 16, 64];
+$('speeds').innerHTML = SPEEDS.map((v) => `<button data-v="${v}" aria-pressed="false" title="Run ${v} times real time">${v}×</button>`).join('');
+const CAMS = [['chase', 'Chase'], ['pilot', 'Pilot'], ['top', 'Overhead']];
+$('cams').innerHTML = CAMS.map(([k, t]) => `<button data-v="${k}" aria-pressed="false">${t}</button>`).join('');
+function setSpeed(v) { speed = v; store.set('speed', v); for (const b of $('speeds').children) b.setAttribute('aria-pressed', +b.dataset.v === v); }
+function setCam(v) { camMode = v; store.set('cam', v); orbit.yaw = 0; orbit.pitch = 0; for (const b of $('cams').children) b.setAttribute('aria-pressed', b.dataset.v === v); }
+function setManual(m, quiet) {
+  if (!sim) return;
+  manual = m; document.body.classList.toggle('manual', m);
+  $('b-auto').setAttribute('aria-pressed', !m); $('b-man').setAttribute('aria-pressed', m); $('keys').hidden = !m;
+  if (!m) sim.resume();
+  if (!quiet) toast(m ? 'You have the controls' : 'Autopilot has the controls');
+}
+$('speeds').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSpeed(+b.dataset.v); });
+$('cams').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setCam(b.dataset.v); });
+$('b-auto').onclick = () => setManual(false); $('b-man').onclick = () => setManual(true);
+$('b-pause').onclick = () => togglePause();
+function togglePause() { paused = !paused; $('b-pause').textContent = paused ? 'Resume' : 'Pause'; }
+$('b-mission').onclick = () => openSetup();
+
+/* ---------------- setup dialog ---------------- */
+const acById = {}, rtById = {};
+function fillSetup() {
+  for (const a of world.aircraft) acById[a.id] = a;
+  for (const r of world.routes) rtById[r.id] = r;
+  const groups = [...new Set(world.aircraft.map((a) => a.group))];
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  $('s-ac').innerHTML = groups.map((g) => `<optgroup label="${esc(g)}">` + world.aircraft.filter((a) => a.group === g).map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('') + '</optgroup>').join('');
+  $('s-rt').innerHTML = Object.values(world.hubs).map((h) => `<optgroup label="From the ${esc(h.name)}">` + world.routes.filter((r) => r.hub === h.id).map((r) => `<option value="${esc(r.id)}">${esc(r.label.replace(/^.* to /, 'To '))} · ${fmt(r.km, 1)} km</option>`).join('') + '</optgroup>').join('');
+  const last = store.get('cfg', null);
+  $('s-ac').value = last && acById[last.aircraft] ? last.aircraft : 'm400';
+  $('s-rt').value = last && rtById[last.route] ? last.route : 'dhi-phajoding';
+  if (last) {
+    (last.season === 'winter' ? $('s-win') : $('s-sum')).checked = true; (last.oneWay ? $('s-one') : $('s-rnd')).checked = true;
+    $('s-wind').value = String(last.wind ? last.wind.speed : 0); $('s-wdir').value = String(last.wind ? last.wind.from : 190);
+    $('s-ctl').value = last.manual ? 'man' : 'auto'; $('s-det').value = String(defDetail());
+  } else $('s-det').value = String(defDetail());
+  updSetup(last ? last.payload : null);
+}
+function defDetail() { return matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 500 ? 2 : 1; }
+function readSetup() {
+  return { aircraft: $('s-ac').value, route: $('s-rt').value, season: $('s-win').checked ? 'winter' : 'summer', oneWay: $('s-one').checked,
+    payload: +$('s-pay').value, wind: { speed: +$('s-wind').value, from: +$('s-wdir').value, gust: 0.25 }, manual: $('s-ctl').value === 'man', detail: +$('s-det').value };
+}
+function result(c) { const r = world.results[`${c.aircraft}:${c.route}:${c.season}`]; if (!r) return null; const o = {}; world.result_fields.forEach((f, i) => (o[f] = r[i])); return o; }
+const WHY = { thrust: 'thin air limits the lift', battery: 'battery limits it', spec: 'that is its rated maximum', altitude: 'no accessories allowed above 4,000 m',
+  'above height limit': 'the route climbs more than 1,500 m above take-off', 'air too thin': 'the air is too thin to lift it even empty', battery_fail: 'not enough battery even empty',
+  'hub above take-off limit': 'the pad is above its take-off altitude limit', 'landing site above take-off limit': 'the landing site is above its take-off altitude limit',
+  'above ceiling': 'the route goes above its ceiling', 'too high to hover': "it can't hover that high", 'density altitude over limit': 'density altitude goes over its limit',
+  'crash': 'it hit terrain on the way', 'abort': "it couldn't climb off the pad", terrain: 'terrain clearance limits it', 'no landing away from a recovery system': "it can't land away from its recovery system" };
+function updSetup(keepPay) {
+  const c = readSetup(), a = acById[c.aircraft], r = rtById[c.route], res = result(c);
+  $('s-one').disabled = a.kind === 'fixedwing'; if (a.kind === 'fixedwing') $('s-rnd').checked = true;
+  $('s-acnote').textContent = `${a.type} · ${a.availability}. ${a.note}`;
+  const pay = $('s-pay'); pay.max = a.max_payload_kg; pay.step = a.max_payload_kg >= 5 ? 0.1 : 0.01;
+  const best = res ? (c.oneWay ? res.one_way_payload_kg : (res.feasible ? res.max_payload_kg : null)) : null;
+  if (keepPay !== undefined && keepPay !== null) pay.value = Math.min(keepPay, a.max_payload_kg); else pay.value = best || 0;
+  $('s-paymax').textContent = `of ${fmt(a.max_payload_kg, a.max_payload_kg < 1 ? 2 : 1)} kg rated`;
+  $('s-payv').textContent = fmt(+pay.value, a.max_payload_kg < 1 ? 2 : 1);
+  $('s-paybest').disabled = !best; $('s-paybest').dataset.v = best || 0;
+  const pred = $('s-pred'); pred.className = 'note';
+  const season = c.season === 'winter' ? 'on a winter morning' : 'on a summer afternoon';
+  if (!res) pred.textContent = '';
+  else if (c.oneWay) {
+    if (res.one_way_payload_kg === null) { pred.className = 'note bad'; pred.textContent = `The route matrix says it can't make this trip one way ${season}: ${WHY[res.one_way_limit === 'battery' ? 'battery_fail' : res.one_way_limit] || res.one_way_limit}. Fly it to see where it fails.`; }
+    else pred.textContent = `The route matrix says it can carry up to ${fmt(res.one_way_payload_kg, 2)} kg one way ${season}, landing with 25% left. It needs a charger or battery swap there.`;
+  } else if (res.feasible) pred.textContent = `The route matrix says it can carry up to ${fmt(res.max_payload_kg, 2)} kg there and back ${season} (${WHY[res.limit] || res.limit}), using ${res.battery_used_pct}% of the battery in about ${fmt(res.flight_min || 0)} minutes.`;
+  else { pred.className = 'note bad'; pred.textContent = `The route matrix says it can't fly this there and back ${season}: ${WHY[res.limit === 'battery' ? 'battery_fail' : res.limit] || res.limit}. Fly it to see where it fails.`; }
+  const issues = new C.Sim(world, terrain, { ...c, payload: +pay.value }).plannedIssue();
+  if (issues.length && !c.manual) { pred.className = 'note warn'; pred.textContent += ' The autopilot will refuse: ' + issues.join(' '); }
+}
+for (const id of ['s-ac', 's-rt', 's-sum', 's-win', 's-rnd', 's-one']) $(id).addEventListener('change', () => updSetup());
+for (const id of ['s-ctl']) $(id).addEventListener('change', () => updSetup(+$('s-pay').value));
+$('s-pay').addEventListener('input', () => { const a = acById[$('s-ac').value]; $('s-payv').textContent = fmt(+$('s-pay').value, a.max_payload_kg < 1 ? 2 : 1); });
+$('s-paybest').onclick = () => { $('s-pay').value = $('s-paybest').dataset.v; $('s-pay').dispatchEvent(new Event('input')); };
+$('s-pay0').onclick = () => { $('s-pay').value = 0; $('s-pay').dispatchEvent(new Event('input')); };
+$('s-close').onclick = () => { $('setup').close(); if (!sim) start(readSetup()); };
+$('setup-f').addEventListener('submit', (e) => { e.preventDefault(); $('setup').close(); start(readSetup()); });
+function openSetup() { if (!world) return; paused = true; $('b-pause').textContent = 'Resume'; $('setup').showModal(); }
+$('setup').addEventListener('close', () => { if (sim && !sim.s.done) { paused = false; $('b-pause').textContent = 'Pause'; } });
+
+/* ---------------- start a flight ---------------- */
+function start(c) {
+  cfg = c; store.set('cfg', c);
+  sim = new C.Sim(world, terrain, { ...c, seed: (Math.random() * 1e9) | 0 });
+  const st0 = terrainStride; buildTerrain(c.detail); if (city && (st0 !== terrainStride || !cityGroup.children.length)) buildCity();
+  if (model) { scene.remove(model); scene.remove(model.userData.shadow); }
+  model = buildModel(c.aircraft); scene.add(model);
+  for (const d of drops) scene.remove(d.obj); drops = []; treeAt = null;
+  buildRoute(sim);
+  const r = sim.route, a = sim.ac;
+  $('m-ac').textContent = a.name; $('m-rt').textContent = r.label + (c.oneWay ? ', one way' : ', there and back');
+  $('sub').textContent = `${a.name} · ${r.label} · ${world.seasons[c.season].label}`;
+  const sk = SKY[c.season]; skyMat.uniforms.top.value.setHex(sk[1]); skyMat.uniforms.bot.value.setHex(sk[0]); scene.fog.color.setHex(sk[0]);
+  renderer.setClearColor(sk[0]);
+  const az = c.season === 'summer' ? 235 * DEG : 125 * DEG, el = c.season === 'summer' ? 52 * DEG : 22 * DEG;
+  sun.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).multiplyScalar(1000);
+  los = { dhi: true, fablab: true, n: 0, seen: 0 }; deb = false; orbit.dist = 1; orbit.yaw = 0; orbit.pitch = 0;
+  paused = false; $('b-pause').textContent = 'Pause';
+  setManual(c.manual, true);
+  const iss = sim.plannedIssue();
+  if (iss.length && !c.manual) { toast('Autopilot refused: ' + iss[0]); sim.finish('refused', 'The autopilot refused the route. ' + iss.join(' ')); }
+  camSnap = true;
+  minimap.base = null;
+}
+
+/* ---------------- input ---------------- */
+const keys = {};
+const FLYKEYS = ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+let transReq = false;
+addEventListener('keydown', (e) => {
+  if (e.target.closest && e.target.closest('dialog')) return;
+  if (FLYKEYS.includes(e.code)) { keys[e.code] = 1; e.preventDefault(); if (sim && !manual && !sim.s.done) setManual(true); }
+  else if (e.code === 'KeyT') transReq = true;
+  else if (e.code === 'KeyM') setManual(!manual);
+  else if (e.code === 'KeyC') { const i = CAMS.findIndex((k) => k[0] === camMode); setCam(CAMS[(i + 1) % CAMS.length][0]); }
+  else if (e.code === 'KeyP') togglePause();
+  else if (e.key === '+' || e.key === '=') setSpeed(SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(speed) + 1)]);
+  else if (e.key === '-') setSpeed(SPEEDS[Math.max(0, SPEEDS.indexOf(speed) - 1)]);
+});
+addEventListener('keyup', (e) => { keys[e.code] = 0; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
+const sticks = { L: { x: 0, y: 0 }, R: { x: 0, y: 0 } };
+for (const [id, k] of [['stL', 'L'], ['stR', 'R']]) {
+  const el = $(id), knob = el.firstElementChild; let pid = null;
+  const mv = (e) => { const b = el.getBoundingClientRect(), x = clamp((e.clientX - b.left - b.width / 2) / (b.width / 2), -1, 1), y = clamp((e.clientY - b.top - b.height / 2) / (b.height / 2), -1, 1); sticks[k] = { x, y }; knob.style.transform = `translate(${x * 39}px,${y * 39}px)`; };
+  el.addEventListener('pointerdown', (e) => { pid = e.pointerId; el.setPointerCapture(pid); mv(e); });
+  el.addEventListener('pointermove', (e) => { if (e.pointerId === pid) mv(e); });
+  const up = () => { pid = null; sticks[k] = { x: 0, y: 0 }; knob.style.transform = ''; };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+}
+if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('touch');
+let padBtn = {};
+function readInput() {
+  const k = (c) => keys[c] || 0;
+  let thr = k('KeyW') - k('KeyS'), yaw = k('KeyD') - k('KeyA'), pitch = k('ArrowUp') - k('ArrowDown'), roll = k('ArrowRight') - k('ArrowLeft');
+  thr += -sticks.L.y; yaw += sticks.L.x; pitch += -sticks.R.y; roll += sticks.R.x;
+  const gp = navigator.getGamepads ? [...navigator.getGamepads()].find((g) => g) : null;
+  if (gp) {
+    const dz = (v) => (Math.abs(v) < 0.12 ? 0 : v);
+    yaw += dz(gp.axes[0] || 0); thr += -dz(gp.axes[1] || 0); roll += dz(gp.axes[2] || 0); pitch += -dz(gp.axes[3] || 0);
+    const b0 = gp.buttons[0] && gp.buttons[0].pressed, b9 = gp.buttons[9] && gp.buttons[9].pressed;
+    if (b0 && !padBtn.b0) transReq = true; if (b9 && !padBtn.b9) setManual(!manual);
+    if (!manual && (Math.abs(dz(gp.axes[1] || 0)) + Math.abs(dz(gp.axes[3] || 0)) + Math.abs(dz(gp.axes[2] || 0)) > 0.3) && sim && !sim.s.done) setManual(true);
+    padBtn = { b0, b9 };
+  }
+  const t = transReq; transReq = false;
+  return { manual, thr: clamp(thr, -1, 1), yaw: clamp(yaw, -1, 1), pitch: clamp(pitch, -1, 1), roll: clamp(roll, -1, 1), trans: t };
+}
+renderer.domElement.addEventListener('pointerdown', (e) => { orbit.drag = { x: e.clientX, y: e.clientY, yaw: orbit.yaw, pitch: orbit.pitch }; renderer.domElement.setPointerCapture(e.pointerId); });
+renderer.domElement.addEventListener('pointermove', (e) => { if (!orbit.drag) return; orbit.yaw = orbit.drag.yaw - (e.clientX - orbit.drag.x) * 0.006; orbit.pitch = clamp(orbit.drag.pitch + (e.clientY - orbit.drag.y) * 0.004, -0.5, 1.2); });
+renderer.domElement.addEventListener('pointerup', () => { orbit.drag = null; });
+renderer.domElement.addEventListener('wheel', (e) => { e.preventDefault(); orbit.dist = clamp(orbit.dist * Math.exp(e.deltaY * 0.001), 0.25, 40); }, { passive: false });
+renderer.domElement.addEventListener('dblclick', () => { orbit.yaw = 0; orbit.pitch = 0; orbit.dist = 1; });
+
+/* ---------------- camera ---------------- */
+let camSnap = true;
+const camTarget = new THREE.Vector3(), tmp = new THREE.Vector3();
+function updCamera(dt) {
+  const s = sim.s, L = model.userData.look, pos = P(s.x, s.y, s.z), hd = s.mode === 'fw' || s.mode === 'trans' || s.mode === 'transback' ? s.psi : s.yaw;
+  if (camMode === 'top') {
+    camera.fov = 50; camera.up.set(0, 0, -1);
+    camera.position.set(pos.x, pos.y + 700 * orbit.dist, pos.z + 0.01); camera.lookAt(pos);
+  } else if (camMode === 'pilot') {
+    camera.fov = 72; camera.up.set(0, 1, 0);
+    const f = new THREE.Vector3(Math.sin(hd), 0, -Math.cos(hd)), pitch = s.mode === 'fw' ? -s.gamma : 8 * DEG;
+    camera.position.copy(pos).addScaledVector(f, L.span * 0.7).y += L.span * 0.05;
+    tmp.copy(camera.position).add(new THREE.Vector3(Math.sin(hd + orbit.yaw) * Math.cos(pitch + orbit.pitch), -Math.sin(pitch + orbit.pitch), -Math.cos(hd + orbit.yaw) * Math.cos(pitch + orbit.pitch)));
+    camera.lookAt(tmp);
+  } else {
+    camera.fov = 58; camera.up.set(0, 1, 0);
+    const D = Math.max(7, L.span * 6) * orbit.dist, yaw = hd + Math.PI + orbit.yaw, el = 0.28 + orbit.pitch;
+    tmp.set(pos.x + Math.sin(yaw) * Math.cos(el) * D, pos.y + Math.sin(el) * D, pos.z - Math.cos(yaw) * Math.cos(el) * D);
+    const g = terrain.at(tmp.x, -tmp.z) + 2; if (tmp.y < g) tmp.y = g;
+    if (camSnap) camera.position.copy(tmp); else camera.position.lerp(tmp, 1 - Math.exp(-dt * 3.5));
+    camTarget.lerp(pos, camSnap ? 1 : 1 - Math.exp(-dt * 8)); camera.lookAt(camTarget);
+  }
+  camSnap = false;
+  camera.updateProjectionMatrix();
+}
+
+/* ---------------- aircraft pose ---------------- */
+function updModel(dt) {
+  const s = sim.s, u = model.userData, L = u.look;
+  model.position.copy(P(s.x, s.y, s.z + (L.style === 'multi' ? L.span * 0.17 : L.len * 0.12)));
+  const hd = s.mode === 'fw' || s.mode === 'trans' || s.mode === 'transback' ? s.psi : s.yaw;
+  u.att.rotation.set(-s.pitch, -hd, -s.roll);
+  if (L.style === 'tail') { const w = s.mode === 'fw' ? 1 : s.mode === 'trans' || s.mode === 'transback' ? clamp(s.Ve / (sim.p.Vs * 1.1), 0, 1) : 0; u.att.rotation.x += (1 - w) * Math.PI / 2; }
+  const on = !s.landed && !s.done, spin = on ? 60 : 0;
+  for (const r of u.rotors) {
+    const lift = r.userData.lift && s.mode === 'fw';
+    if (r.userData.blade) r.userData.blade.rotation.y += (lift ? 0 : spin) * dt;
+    r.children[0].visible = on && !lift;
+    if (r.userData.tilt) r.rotation.x = s.mode === 'fw' ? -Math.PI / 2 : s.mode === 'trans' || s.mode === 'transback' ? -Math.PI / 2 * clamp(s.Ve / (sim.p.Vs * 1.1), 0, 1) : 0;
+  }
+  if (u.cargo) u.cargo.visible = s.payload > 0;
+  const gz = terrain.at(s.x, s.y), agl = s.z - gz;
+  u.shadow.position.copy(P(s.x, s.y, gz + 0.15)); u.shadow.material.opacity = clamp(1 - agl / 120, 0, 0.6);
+}
+let lastDelivered = false;
+function updDrops(dt, sdt) {
+  const s = sim.s;
+  if (s.delivered && !lastDelivered && sim.p.kind === 'fixedwing' && cfg.payload > 0) {
+    const g = new THREE.Group(), ch = new THREE.Mesh(new THREE.SphereGeometry(2.2, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xe8452c }));
+    ch.position.y = 4; g.add(ch); g.add(box(0.5, 0.4, 0.5, mCargo)); g.position.copy(P(s.x, s.y, s.z - 2)); scene.add(g);
+    drops.push({ obj: g, x: s.x, y: s.y, z: s.z - 2 });
+  }
+  lastDelivered = s.delivered;
+  for (const d of drops) { const gz = terrain.at(d.x, d.y); if (d.z > gz) d.z = Math.max(gz, d.z - 5 * sdt); d.obj.position.copy(P(d.x, d.y, d.z)); }
+}
+
+/* ---------------- HUD ---------------- */
+const dirName = (deg) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+function updHud() {
+  const s = sim.s, a = sim.ac, sq = Math.sqrt(s.sig || 1), r = sim.route;
+  $('h-alt').textContent = fmt(s.z); $('h-agl').textContent = fmt(Math.max(0, s.agl || 0));
+  const gs = Math.hypot(s.vx, s.vy), as = s.mode === 'fw' || s.mode === 'trans' || s.mode === 'transback' ? s.Ve / sq : Math.hypot(s.vx - sim.w.x, s.vy - sim.w.y);
+  $('h-gs').textContent = fmt(gs * 3.6) + ' km/h'; $('h-as').textContent = fmt(as * 3.6) + ' km/h';
+  $('h-vz').textContent = (s.vz >= 0 ? '+' : '−') + fmt(Math.abs(s.vz), 1) + ' m/s';
+  const hd = ((s.mode === 'fw' || s.mode === 'trans' || s.mode === 'transback' ? s.psi : s.yaw) / DEG + 360) % 360;
+  $('h-hdg').textContent = fmt(hd) + '° ' + dirName(hd);
+  $('h-mode').textContent = { ground: 'On the ground', hover: 'Hovering on rotors', trans: 'Speeding up to fly on the wing', transback: 'Slowing to hover', fw: 'On the wing' }[s.mode] || s.mode;
+  $('h-sig').textContent = fmt(100 * (s.sig || 0)) + '% of sea level'; $('h-da').textContent = fmt(s.da || 0) + ' m';
+  $('h-tmp').textContent = fmt(C.tempC(s.z, sim.t2320), 1) + ' °C';
+  const tu = clamp(s.thrustUse || 0, 0, 1); $('h-thr').style.width = 100 * tu + '%'; $('h-thrv').textContent = s.landed ? '—' : fmt(100 * tu) + '%';
+  $('h-thr').style.background = tu > 0.97 ? 'var(--red)' : tu > 0.85 ? 'var(--yellow)' : 'var(--cyan)';
+  const lift = sim.hoverLift(), m = sim.mass();
+  $('h-liftnote').textContent = sim.p.hover ? `Rated to lift ${fmt(lift, lift < 5 ? 1 : 0)} kg in this air; it weighs ${fmt(m, m < 5 ? 2 : 1)} kg.` : 'Fixed wing: no hovering.';
+  const left = Math.max(0, 1 - s.used); $('m-batt').textContent = fmt(100 * left) + '%';
+  $('m-bar').style.width = 100 * left + '%'; $('m-bar').style.background = left < 0.25 ? 'var(--red)' : left < 0.35 ? 'var(--yellow)' : 'var(--cyan)';
+  $('m-rate').textContent = s.rate > 0 ? 'using ' + fmt(s.rate * 6000, 1) + '% a minute' + (s.power ? ' · ' + fmt(s.power / 1000, 1) + ' kW' : '') : '';
+  $('m-ph').textContent = PHASE[s.phase] || s.phase;
+  $('m-pay').textContent = s.payload > 0 ? fmt(s.payload, s.payload < 1 ? 2 : 1) + ' kg' : (s.delivered && cfg.payload > 0 ? 'Delivered' : 'None');
+  const dd = Math.hypot(r.x1 - s.x, r.y1 - s.y), dh = Math.hypot(r.x0 - s.x, r.y0 - s.y);
+  $('m-dd').textContent = s.delivered || sim.back ? 'Done' : fmt(dd / 1000, 1) + ' km'; $('m-dh').textContent = fmt(dh / 1000, 1) + ' km';
+  $('m-t').textContent = mmss(s.t);
+  $('m-r1').innerHTML = los.dhi ? '<span class="ok">In sight</span>' : '<span class="bad">Blocked</span>';
+  $('m-r2').innerHTML = los.fablab ? '<span class="ok">In sight</span>' : '<span class="bad">Blocked</span>';
+  const w = cfg.wind; $('m-w').textContent = w.speed ? fmt(w.speed) + ' m/s from ' + dirName(w.from) : 'Calm';
+  $('ev').innerHTML = s.events.slice(-7).reverse().map((e) => `<li><span>${mmss(e.t)}</span>${e.text.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</li>`).join('');
+  const W = s.warnings.slice(0, 3).map(([k, t]) => `<div class="${['empty', 'lift', 'stall', 'terrain', 'da', 'ceiling'].includes(k) ? 'r' : ''}">${t}</div>`);
+  if (!los.dhi && !los.fablab && !s.landed) W.push('<div>Out of radio sight of both antennas</div>');
+  if (paused && !$('setup').open) W.unshift('<div>Paused</div>');
+  $('warn').innerHTML = W.join('');
+}
+const PHASE = { pre: 'Ready', lift: 'Taking off', leg: 'En route', arrive: 'Arriving', dwell: 'Over the destination', land: 'Landing', done: 'Finished',
+  vto: 'Vertical take-off', trans: 'Transition', cruise: 'En route', turn: 'Turning for home', transback: 'Slowing to hover', approach: 'Approaching', descend: 'Descending' };
+
+/* ---------------- profile strip ---------------- */
+const prof = { cv: $('pc'), terr: null };
+function drawProfile() {
+  const cv = prof.cv, w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
+  const dpr = Math.min(devicePixelRatio, 2); if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, w, h);
+  const r = sim.route, L = Math.hypot(r.x1 - r.x0, r.y1 - r.y0), N = 220;
+  if (!prof.terr || prof.terr.id !== r.id) { const t = []; for (let i = 0; i <= N; i++) { const f = i / N; t.push(terrain.dsm(r.x0 + (r.x1 - r.x0) * f, r.y0 + (r.y1 - r.y0) * f)); } prof.terr = { id: r.id, t }; }
+  const T = prof.terr.t, pz = r.prof.map((q) => q[1]), s = sim.s;
+  let lo = Math.min(...T) - 40, hi = Math.max(Math.max(...T), Math.max(...pz), s.maxZ) + 60;
+  const padL = 44, padB = 18, X = (f) => padL + f * (w - padL - 6), Y = (z) => h - padB - (z - lo) / (hi - lo) * (h - padB - 6);
+  x.font = '12px "Red Hat Text", sans-serif'; x.fillStyle = '#aab4d8'; x.textAlign = 'right';
+  for (const z of [lo + 40, (lo + hi) / 2, hi - 20]) { const zz = Math.round(z / 100) * 100; x.fillText(fmt(zz), padL - 6, Y(zz) + 4); x.fillStyle = 'rgba(255,255,255,.07)'; x.fillRect(padL, Y(zz), w - padL - 6, 1); x.fillStyle = '#aab4d8'; }
+  x.textAlign = 'left'; x.fillText(sim.hub.name, padL, h - 3); x.textAlign = 'right'; x.fillText(sim.destName() + ' · ' + fmt(L / 1000, 1) + ' km', w - 6, h - 3);
+  x.beginPath(); x.moveTo(X(0), h - padB); T.forEach((z, i) => x.lineTo(X(i / N), Y(z))); x.lineTo(X(1), h - padB); x.closePath(); x.fillStyle = '#2f5a3c'; x.fill();
+  x.setLineDash([6, 4]); x.strokeStyle = '#4fc1c6'; x.lineWidth = 1.5; x.beginPath(); r.prof.forEach(([km, z], i) => { const f = km / r.prof[r.prof.length - 1][0]; i ? x.lineTo(X(f), Y(z)) : x.moveTo(X(f), Y(z)); }); x.stroke(); x.setLineDash([]);
+  const ux = (r.x1 - r.x0) / L, uy = (r.y1 - r.y0) / L, fOf = (px, py) => clamp(((px - r.x0) * ux + (py - r.y0) * uy) / L, -0.05, 1.05);
+  x.strokeStyle = '#f7e463'; x.lineWidth = 2; x.beginPath(); sim.log.forEach((q, i) => { const f = fOf(q[1], q[2]); i ? x.lineTo(X(f), Y(q[3])) : x.moveTo(X(f), Y(q[3])); }); x.stroke();
+  const f = fOf(s.x, s.y); x.fillStyle = '#f7e463'; x.beginPath(); x.arc(X(f), Y(s.z), 5, 0, 7); x.fill();
+}
+
+/* ---------------- minimap ---------------- */
+const minimap = { cv: $('mc'), base: null };
+function drawMini() {
+  const cv = minimap.cv, w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
+  const dpr = Math.min(devicePixelRatio, 2); if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); minimap.base = null; }
+  const x = cv.getContext('2d'), g = world.grid, W = (g.cols - 1) * g.dx, Hh = (g.rows - 1) * g.dy;
+  const sc = Math.max(w / W, h / Hh) * 1.0, s = sim.s;
+  const cx = clamp(s.x, g.x0 + w / sc / 2, g.x0 + W - w / sc / 2), cy = clamp(s.y, g.y0 - Hh + h / sc / 2, g.y0 - h / sc / 2);
+  const X = (px) => (px - cx) * sc + w / 2, Y = (py) => (cy - py) * sc + h / 2;
+  x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  x.save(); x.scale(1, -1); x.drawImage(groundImg, X(g.x0), -Y(g.y0 - Hh), W * sc, Hh * sc); x.restore();
+  x.lineWidth = 1; x.strokeStyle = 'rgba(255,255,255,.35)';
+  for (const r of world.routes) { x.beginPath(); x.moveTo(X(r.x0), Y(r.y0)); x.lineTo(X(r.x1), Y(r.y1)); x.stroke(); }
+  const r = sim.route; x.strokeStyle = '#4fc1c6'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(X(r.x0), Y(r.y0)); x.lineTo(X(r.x1), Y(r.y1)); x.stroke();
+  for (const hb of Object.values(world.hubs)) { x.fillStyle = '#4fc1c6'; x.beginPath(); x.arc(X(hb.x), Y(hb.y), 4, 0, 7); x.fill(); }
+  for (const d of Object.values(world.dests)) { x.fillStyle = d.id === r.dest ? '#f7e463' : 'rgba(247,228,99,.55)'; x.fillRect(X(d.x) - 3, Y(d.y) - 3, 6, 6); }
+  x.strokeStyle = '#f7e463'; x.lineWidth = 2; x.beginPath(); sim.log.forEach((q, i) => (i ? x.lineTo(X(q[1]), Y(q[2])) : x.moveTo(X(q[1]), Y(q[2])))); x.stroke();
+  const hd = s.mode === 'fw' || s.mode === 'trans' || s.mode === 'transback' ? s.psi : s.yaw;
+  x.save(); x.translate(X(s.x), Y(s.y)); x.rotate(hd); x.fillStyle = '#fff'; x.strokeStyle = '#0b1433'; x.lineWidth = 2;
+  x.beginPath(); x.moveTo(0, -9); x.lineTo(6, 7); x.lineTo(0, 3); x.lineTo(-6, 7); x.closePath(); x.stroke(); x.fill(); x.restore();
+  x.fillStyle = 'rgba(9,17,44,.75)'; x.fillRect(0, h - 18, 64, 18); x.fillStyle = '#eef2ff'; x.font = '12px "Red Hat Text", sans-serif'; x.textAlign = 'left';
+  const bar = 2000 * sc; x.fillRect(6, h - 7, bar, 2); x.fillText('2 km', 10 + bar, h - 4);
+}
+
+/* ---------------- labels ---------------- */
+const pv = new THREE.Vector3();
+function updLabels() {
+  const w = innerWidth, h = innerHeight;
+  for (const l of labels) {
+    pv.copy(l.pos); const d = pv.distanceTo(camera.position); pv.project(camera);
+    const vis = pv.z < 1 && pv.z > -1 && d < l.maxD && Math.abs(pv.x) < 1.1 && Math.abs(pv.y) < 1.1;
+    l.el.style.display = vis ? '' : 'none';
+    if (vis) { l.el.style.left = ((pv.x + 1) / 2 * w) + 'px'; l.el.style.top = ((1 - pv.y) / 2 * h) + 'px'; }
+  }
+}
+
+/* ---------------- debrief ---------------- */
+function debrief() {
+  deb = true; const s = sim.s, d = s.done, left = Math.max(0, 1 - s.used), a = sim.ac, r = sim.route;
+  const dist = sim.log.reduce((acc, q, i) => (i ? acc + Math.hypot(q[1] - sim.log[i - 1][1], q[2] - sim.log[i - 1][2]) : 0), 0);
+  let head, txt;
+  if (d.kind === 'home' || d.kind === 'dest') {
+    const where = d.kind === 'home' ? 'home' : 'at ' + sim.destName();
+    if (left >= 0.25) { head = `Made it ${where} with ${fmt(100 * left)}% left`; txt = d.text + '. That keeps the 25% reserve.'; }
+    else { head = `Landed ${where}, but only ${fmt(100 * left)}% left`; txt = d.text + '. It ate into the 25% reserve, so this counts as a fail for planning.'; }
+  } else if (d.kind === 'refused') { head = 'The autopilot refused this route'; txt = d.text + ' Switch to manual to try it yourself.'; }
+  else if (d.kind === 'abort') { head = "Couldn't take off"; txt = d.text + ` (${fmt(sim.mass(), 1)} kg against ${fmt(sim.hoverLift(), 1)} kg rated lift).`; }
+  else if (d.kind === 'empty') { head = 'Ran out of battery'; txt = `${d.text}, ${fmt(Math.hypot(s.x - r.x0, s.y - r.y0) / 1000, 1)} km from home.`; }
+  else if (d.kind === 'offmap') { head = 'Left the map'; txt = d.text + '.'; }
+  else { head = 'Crashed'; txt = `${d.text}, ${fmt(Math.max(0, s.agl || 0))} m above the terrain model at ${fmt(s.z)} m.`; }
+  $('deb-h').textContent = head; $('deb-p').textContent = txt;
+  const stats = [[mmss(s.t), 'flight time'], [fmt(dist / 1000, 1) + ' km', 'flown'], [fmt(100 * Math.min(1, s.used)) + '%', 'battery used'],
+    [fmt(s.maxZ) + ' m', 'highest point'], [fmt(100 * s.minSig) + '%', 'thinnest air, of sea level'],
+    [los.n ? fmt(100 * los.seen / los.n) + '%' : '—', 'of the time in radio sight']];
+  $('deb-s').innerHTML = stats.map(([v, t]) => `<div><b>${v}</b><span>${t}</span></div>`).join('');
+  const res = result(cfg); let cmp = '';
+  if (res) {
+    if (!cfg.oneWay && res.feasible) cmp = `The route matrix: up to ${fmt(res.max_payload_kg, 2)} kg there and back, using ${res.battery_used_pct}% at that weight (${res.battery_used_empty_pct}% empty), with no wind. You carried ${fmt(cfg.payload, 2)} kg${cfg.wind.speed ? ' in ' + fmt(cfg.wind.speed) + ' m/s wind' : ''}.`;
+    else if (!cfg.oneWay) cmp = `The route matrix says this aircraft can't fly this route there and back: ${WHY[res.limit === 'battery' ? 'battery_fail' : res.limit] || res.limit}.`;
+    else cmp = res.one_way_payload_kg === null ? "The route matrix says it can't make this trip one way." : `The route matrix: up to ${fmt(res.one_way_payload_kg, 2)} kg one way.`;
+  }
+  $('deb-cmp').textContent = cmp;
+  const seen = Object.keys(sim.seen || {});
+  $('deb-w').textContent = seen.length ? 'Warnings during the flight: ' + s.events.filter((e) => /reserve|thin|rated lift|thrust|Stall|ceiling|limit|Terrain|Battery/.test(e.text)).map((e) => e.text).filter((v, i, arr) => arr.indexOf(v) === i).join('; ') + '.' : 'No warnings during the flight.';
+  $('deb').showModal();
+}
+$('d-again').onclick = () => { $('deb').close(); start(cfg); };
+$('d-plan').onclick = () => { $('deb').close(); openSetup(); };
+$('d-copy').onclick = async () => {
+  const rows = ['time_s,x_m_east,y_m_north,altitude_m,battery_used_pct,air_density_ratio,phase', ...sim.log.map((q) => q.join(','))].join('\n');
+  try { await navigator.clipboard.writeText(rows); toast('Flight log copied as CSV'); } catch (e) { toast("Couldn't copy here"); }
+};
+
+/* ---------------- main loop ---------------- */
+let last = performance.now(), acc = 0;
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize);
+function frame(now) {
+  requestAnimationFrame(frame);
+  const rdt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (!sim) return;
+  const input = readInput();
+  let sdt = 0;
+  if (!paused && !sim.s.done) {
+    acc += rdt * speed; const DT = 0.02; let n = 0;
+    while (acc >= DT && n < 400) { sim.step(DT, input.manual ? input : null); acc -= DT; sdt += DT; n++; if (sim.s.done) break; if (input.trans) input.trans = false; }
+    if (n >= 400) acc = 0;
+  }
+  if (sim.s.done && !deb && !$('setup').open) { deb = 'wait'; const me = sim; setTimeout(() => { if (deb === 'wait' && sim === me) debrief(); }, 1200); }
+  losT += rdt; if (losT > 0.25) {
+    losT = 0; const s = sim.s, h1 = world.hubs.dhi, h2 = world.hubs.fablab;
+    los.dhi = terrain.los(h1.x, h1.y, h1.antenna, s.x, s.y, s.z, 150); los.fablab = terrain.los(h2.x, h2.y, h2.antenna, s.x, s.y, s.z, 150);
+    if (!s.landed && !s.done && !paused) { los.n++; if (los.dhi || los.fablab) los.seen++; }
+  }
+  trailT += sdt; if (trailT > 1 || (trailN === 0)) { trailT = 0; pushTrail(sim.s); }
+  updModel(rdt); updDrops(rdt, sdt); updCamera(rdt); updLabels();
+  if (tMat) tMat.uniforms.camPos.value.copy(camera.position);
+  if (shaderFail && terrainGroup && !terrainGroup.userData.basic) { const b = new THREE.MeshBasicMaterial({ map: groundTex, side: THREE.DoubleSide }); terrainGroup.traverse((o) => { if (o.isMesh) o.material = b; }); terrainGroup.userData.basic = true; tMat = null; }
+  updTrees(now); if (city) updCity();
+  hudT += rdt; if (hudT > 0.1) { hudT = 0; updHud(); drawProfile(); drawMini(); }
+  renderer.render(scene, camera);
+}
+
+load().then(() => {
+  buildMarks(); fillSetup(); resize(); try { buildForestMask(); } catch (e) { console.warn('forest mask', e); }
+  $('load').remove();
+  start(readSetup()); paused = true; $('b-pause').textContent = 'Resume';
+  setSpeed(speed); setCam(camMode);
+  $('setup').showModal();
+  requestAnimationFrame(frame);
+}).catch((e) => { $('load-t').textContent = 'The simulator could not start: ' + e.message; console.error(e); });
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
