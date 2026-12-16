@@ -7,9 +7,11 @@
   "scripts": {
     "start": "node server.js",
     "test": "node test/core.test.js && node test/page.test.mjs",
-    "matrix": "node tools/fit_from_sim.js 0 1 > work/fit_part0.json && echo '[]' > work/fit_part1.json && python3 tools/apply_sim_fit.py"
+    "matrix": "mkdir -p work && rm -f work/fit_part*.json && (node tools/fit_from_sim.js 0 2 > work/fit_part0.json & node tools/fit_from_sim.js 1 2 > work/fit_part1.json & wait) && python3 tools/apply_sim_fit.py"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "compression": "^1.7.5",
     "express": "^4.21.2",
