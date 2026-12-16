@@ -53,6 +53,93 @@ class Terrain {
     }
     this.tiles = T; this.TN = N; this.CS = CS;
   }
+  /* ---- valley and slope winds ----
+     A coarse grid (every 4th terrain cell, ~110 x 120 m) holds: the up-valley direction, upstream along the nearest
+     river traced from the terrain (main rivers within ~1.6 km, streams within ~0.9 km), and that river's height; the local slope (smoothed over ~250 m) for slope winds; and the
+     valley floor and ridge heights within ~1.3 km, which say how deep in a valley a point is. */
+  windField() {
+    if (this.wf) return this.wf;
+    const S = 4, R = Math.floor((this.R - 1) / S) + 1, Cc = Math.floor((this.C - 1) / S) + 1, N = R * Cc;
+    const h = new Float32Array(N);
+    for (let r = 0; r < R; r++) for (let c = 0; c < Cc; c++) h[r * Cc + c] = this.H[r * S * this.C + c * S];
+    const pass = (src, rad, op) => { // one separable pass of a box blur ('avg') or a min/max filter, rows then columns
+      const tmp = new Float32Array(N), out = new Float32Array(N);
+      const run = (get, set, len, count) => { for (let k = 0; k < count; k++) for (let i = 0; i < len; i++) {
+        let acc = op === 'avg' ? 0 : op === 'min' ? 1e9 : -1e9, n = 0;
+        for (let j = Math.max(0, i - rad); j <= Math.min(len - 1, i + rad); j++) { const v = get(k, j); if (op === 'avg') { acc += v; n++; } else if (op === 'min') { if (v < acc) acc = v; } else if (v > acc) acc = v; }
+        set(k, i, op === 'avg' ? acc / n : acc); } };
+      run((r, c) => src[r * Cc + c], (r, c, v) => (tmp[r * Cc + c] = v), Cc, R);
+      run((c, r) => tmp[r * Cc + c], (c, r, v) => (out[r * Cc + c] = v), R, Cc);
+      return out;
+    };
+    const blur = (a, rad, n) => { for (let i = 0; i < n; i++) a = pass(a, rad, 'avg'); return a; };
+    const dx = this.g.dx * S, dy = this.g.dy * S, grad = (a) => {
+      const gx = new Float32Array(N), gy = new Float32Array(N);
+      for (let r = 0; r < R; r++) for (let c = 0; c < Cc; c++) {
+        const c0 = Math.max(0, c - 1), c1 = Math.min(Cc - 1, c + 1), r0 = Math.max(0, r - 1), r1 = Math.min(R - 1, r + 1);
+        gx[r * Cc + c] = (a[r * Cc + c1] - a[r * Cc + c0]) / ((c1 - c0) * dx);
+        gy[r * Cc + c] = -(a[r1 * Cc + c] - a[r0 * Cc + c]) / ((r1 - r0) * dy);   // rows run south
+      }
+      return [gx, gy];
+    };
+    const small = blur(h, 2, 2), ridge = blur(pass(h, 12, 'max'), 4, 2), lowAround = blur(pass(h, 12, 'min'), 4, 2);
+    const [sgx, sgy] = grad(small);
+    // river network: fill pits (priority flood), steepest-descent flow, accumulated catchment
+    const heap = [], key = new Float32Array(N);
+    const push = (i) => { heap.push(i); let k = heap.length - 1; while (k) { const q = (k - 1) >> 1; if (key[heap[q]] <= key[i]) break; heap[k] = heap[q]; k = q; } heap[k] = i; };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { let k = 0; for (;;) { const a = 2 * k + 1, b = a + 1; let m = k, mv = key[last]; if (a < heap.length && key[heap[a]] < mv) { m = a; mv = key[heap[a]]; } if (b < heap.length && key[heap[b]] < mv) m = b; if (m === k) break; heap[k] = heap[m]; k = m; } heap[k] = last; } return top; };
+    const fill = Float32Array.from(h), seen = new Uint8Array(N), NB = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+    for (let r = 0; r < R; r++) for (let c = 0; c < Cc; c++) if (r === 0 || c === 0 || r === R - 1 || c === Cc - 1) { const i = r * Cc + c; seen[i] = 1; key[i] = fill[i]; push(i); }
+    while (heap.length) { const i = pop(), r = (i / Cc) | 0, c = i % Cc; for (const [dr, dc] of NB) { const rr = r + dr, cc = c + dc; if (rr < 0 || cc < 0 || rr >= R || cc >= Cc) continue; const j = rr * Cc + cc; if (seen[j]) continue; seen[j] = 1; fill[j] = Math.max(fill[j], fill[i] + 0.01); key[j] = fill[j]; push(j); } }
+    const down = new Int32Array(N).fill(-1);
+    for (let r = 0; r < R; r++) for (let c = 0; c < Cc; c++) { const i = r * Cc + c; let best = 0; for (const [dr, dc] of NB) { const rr = r + dr, cc = c + dc; if (rr < 0 || cc < 0 || rr >= R || cc >= Cc) continue; const j = rr * Cc + cc, sl = (fill[i] - fill[j]) / Math.hypot(dr * dy, dc * dx); if (sl > best) { best = sl; down[i] = j; } } }
+    const order = Array.from({ length: N }, (_, i) => i).sort((a, b) => fill[b] - fill[a]), acc = new Float32Array(N).fill(1);
+    for (const i of order) if (down[i] >= 0) acc[down[i]] += acc[i];
+    // up-valley direction along a river: from the point 6 steps downstream back to here
+    const dirOf = (i) => { let j = i; for (let k = 0; k < 6 && down[j] >= 0; k++) j = down[j]; const dxm = ((i % Cc) - (j % Cc)) * dx, dym = -(((i / Cc) | 0) - ((j / Cc) | 0)) * dy, l = Math.hypot(dxm, dym) || 1; return [dxm / l, dym / l]; };
+    // each cell takes the nearest main river (catchment over ~35 km2) within ~1.6 km, else the nearest stream (over ~4 km2) within ~0.9 km
+    const label = (minAcc, maxDist) => {
+      const dist = new Float32Array(N).fill(1e9), src = new Int32Array(N).fill(-1); heap.length = 0;
+      for (let i = 0; i < N; i++) if (acc[i] >= minAcc) { dist[i] = 0; src[i] = i; key[i] = 0; push(i); }
+      while (heap.length) { const i = pop(); if (key[i] > dist[i]) continue; const r = (i / Cc) | 0, c = i % Cc;
+        for (const [dr, dc] of NB) { const rr = r + dr, cc = c + dc; if (rr < 0 || cc < 0 || rr >= R || cc >= Cc) continue; const j = rr * Cc + cc, d = dist[i] + Math.hypot(dr * dy, dc * dx);
+          if (d < dist[j] && d < maxDist) { dist[j] = d; src[j] = src[i]; key[j] = d; push(j); } } }
+      return src;
+    };
+    const cell = dx * dy, major = label(35e6 / cell, 1600), minor = label(4e6 / cell, 900);
+    const vx = new Float32Array(N), vy = new Float32Array(N), floor = Float32Array.from(lowAround);
+    for (let i = 0; i < N; i++) { const k = major[i] >= 0 ? major[i] : minor[i]; if (k < 0) continue; const [a, b] = dirOf(k); vx[i] = a; vy[i] = b; floor[i] = Math.min(h[k], lowAround[i] + 200); }
+    return (this.wf = { R, C: Cc, S, vx, vy, sgx, sgy, floor, ridge, acc });
+  }
+  windAt(x, y, z, cfg, out) {
+    out = out || {}; out.x = 0; out.y = 0; out.z = 0; out.turb = 0;
+    if (!cfg || (!cfg.valley && !cfg.slope && !cfg.aloft)) return out;
+    const f = this.windField(), g = this.g;
+    let c = (x - g.x0) / (g.dx * f.S), r = (g.y0 - y) / (g.dy * f.S);
+    c = clamp(c, 0, f.C - 1.001); r = clamp(r, 0, f.R - 1.001);
+    const c0 = c | 0, r0 = r | 0, fc = c - c0, fr = r - r0, i = r0 * f.C + c0, C = f.C;
+    const at = (a) => a[i] * (1 - fr) * (1 - fc) + a[i + 1] * (1 - fr) * fc + a[i + C] * fr * (1 - fc) + a[i + C + 1] * fr * fc;
+    const fl = at(f.floor), rg = at(f.ridge), vx = at(f.vx), vy = at(f.vy), sgx = at(f.sgx), sgy = at(f.sgy);
+    const agl = Math.max(0, z - this.dsm(x, y)), depth = Math.max(rg - fl, 60), hv = (z - fl) / depth;
+    const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+    if (cfg.valley) { // along the valley, strongest in its lower half, fading out toward the ridge tops
+      const vm = Math.hypot(vx, vy);
+      if (vm > 0.05) { const k = cfg.valley * clamp(hv / 0.08, 0, 1) * (1 - smooth(0.55, 1.15, hv)) * clamp((depth - 150) / 450, 0, 1) / Math.max(vm, 0.6); out.x += vx * k; out.y += vy * k; }
+    }
+    if (cfg.slope) { // a thin layer up (day) or down (morning) the local slope, peaking ~25 m above the ground
+      const sm = Math.hypot(sgx, sgy);
+      if (sm > 0.03) { const v = cfg.slope * (agl / 25) * Math.exp(1 - agl / 25) * Math.min(1, sm / 0.35); out.x += sgx / sm * v; out.y += sgy / sm * v; out.z += v * Math.min(0.5, sm) * 0.6; }
+    }
+    if (cfg.aloft) { // the wind above the ridges, sheltered in the valleys; it lifts on slopes facing it and sinks in their lee
+      const a = (cfg.from || 0) * DEG, ux = -Math.sin(a), uy = -Math.cos(a), sh = 0.2 + 0.8 * smooth(0.25, 1.05, hv);
+      out.x += ux * cfg.aloft * sh; out.y += uy * cfg.aloft * sh;
+      out.z += clamp((ux * sgx + uy * sgy) * cfg.aloft * sh * Math.exp(-agl / 250), -3, 3);
+      const up = Math.max(this.dsm(x - ux * 600, y - uy * 600), this.dsm(x - ux * 1200, y - uy * 1200));
+      out.turb += 0.3 * cfg.aloft * clamp((up - z + 100) / 300, 0, 1);
+    }
+    out.turb += 0.18 * Math.hypot(out.x, out.y);
+    return out;
+  }
   roof(x, y) {
     if (!this.tiles) return -1e9;
     const cx = Math.floor(x / this.CS), cy = Math.floor(y / this.CS), N = this.TN, tx = Math.floor(cx / N), ty = Math.floor(cy / N);
@@ -74,6 +161,8 @@ class Terrain {
 }
 
 /* ---------- aircraft parameters ---------- */
+// seasonal valley and slope winds, m/s: + is up-valley / up-slope (afternoon heating), - is down (night cooling)
+const VALLEY = { summer: { valley: 7, slope: 2.5 }, winter: { valley: -2.5, slope: -1.2 } };
 const VMAX = { fc100: 20, fc30: 20, m400: 25, m4t: 21, m4td: 21, mtm2: 16, mtm3: 20 };
 function params(ac) {
   const p = { id: ac.id, kind: ac.kind, ac, empty: ac.empty_kg, maxPay: ac.max_payload_kg, mtow: ac.mtow_kg, notes: [] };
@@ -114,8 +203,14 @@ class Sim {
     this.reset();
   }
   setWind(w) {
-    this.wind = w; const a = (w.from || 0) * DEG;
-    this.windMean = { x: -w.speed * Math.sin(a), y: -w.speed * Math.cos(a) };
+    // modes: 'calm'; 'uniform' (one wind everywhere, speed from direction); 'valley' (seasonal valley and slope winds,
+    // plus `speed` as the wind aloft from `from`). Older settings without a mode are uniform.
+    this.wind = w; const mode = w.mode || (w.speed ? 'uniform' : 'calm'), a = (w.from || 0) * DEG;
+    const uni = mode === 'uniform' ? w.speed : 0;
+    this.windMean = { x: -uni * Math.sin(a), y: -uni * Math.cos(a) };
+    const sv = VALLEY[this.o.season] || VALLEY.summer;
+    this.windCfg = mode === 'valley' ? { valley: sv.valley, slope: sv.slope, aloft: w.speed || 0, from: w.from || 0 } : null;
+    this.wm = { x: this.windMean.x, y: this.windMean.y }; this._wl = {};
   }
   reset() {
     const r = this.route, h = this.hub;
@@ -184,12 +279,14 @@ class Sim {
 
   /* ---- wind with Ornstein-Uhlenbeck gusts ---- */
   updWind(dt) {
-    const sp = this.wind.speed, sd = (this.wind.gust || 0.25) * sp + 0.15, tau = 5, k = Math.sqrt(2 * dt / tau);
+    const s = this.s, L = this.terrain.windAt(s.x, s.y, s.z, this.windCfg, this._wl);
+    const sp = this.windCfg ? 0 : this.wind.speed, sd = (this.wind.gust || 0.25) * sp + 0.15 + L.turb, tau = 5, k = Math.sqrt(2 * dt / tau);
     this.gust.x += -this.gust.x / tau * dt + sd * k * gauss(this.rand);
     this.gust.y += -this.gust.y / tau * dt + sd * k * gauss(this.rand);
     this.gust.z += -this.gust.z / tau * dt + 0.35 * sd * k * gauss(this.rand);
-    const s = this.s, agl = s.z - this.terrain.at(s.x, s.y), f = s.landed ? 0 : clamp(agl / 40, 0.35, 1);
-    this.w.x = (this.windMean.x + this.gust.x) * f; this.w.y = (this.windMean.y + this.gust.y) * f; this.w.z = this.gust.z * f;
+    const agl = s.z - this.terrain.at(s.x, s.y), f = s.landed ? 0 : clamp(agl / 40, 0.35, 1), on = s.landed ? 0 : 1;
+    this.w.x = (this.windMean.x + this.gust.x) * f + L.x * on; this.w.y = (this.windMean.y + this.gust.y) * f + L.y * on; this.w.z = this.gust.z * f + L.z * on;
+    this.wm.x = this.windMean.x + L.x; this.wm.y = this.windMean.y + L.y; this.wm.z = L.z; this.wm.turb = sd;
   }
 
   /* ---- hover physics (multirotors, and VTOLs on their lift rotors) ---- */
@@ -314,7 +411,7 @@ class Sim {
     // ground contact
     const gz = this.terrain.at(s.x, s.y);
     if (s.z <= gz) {
-      const vh = Math.hypot(s.vx - this.w.x, s.vy - this.w.y);
+      const vh = Math.hypot(s.vx, s.vy);   // touchdown speed over the ground, not through the air
       if (s.mode === 'hover' && s.vz > -2.6 && vh < 2.5 && s.used < 1) {
         s.z = gz; s.vx = s.vy = s.vz = 0; s.mode = 'ground'; s.landed = true; s.pitch = s.roll = 0; this.ev('Touched down');
         if (this.onLand) this.onLand();
@@ -609,7 +706,7 @@ class Sim {
     return this.terrain.at(s.x + rx * R, s.y + ry * R) <= this.terrain.at(s.x - rx * R, s.y - ry * R) ? 1 : -1;
   }
   airHeading(dx, dy, TAS) { // heading to fly so the ground track follows (dx, dy) in the wind
-    const wx = this.windMean.x, wy = this.windMean.y, dw = dx * wx + dy * wy, disc = dw * dw - (wx * wx + wy * wy) + TAS * TAS;
+    const wx = this.wm.x, wy = this.wm.y, dw = dx * wx + dy * wy, disc = dw * dw - (wx * wx + wy * wy) + TAS * TAS;
     if (disc <= 0) return Math.atan2(-wx, -wy);
     const gs = dw + Math.sqrt(disc);
     return Math.atan2(gs * dx - wx, gs * dy - wy);

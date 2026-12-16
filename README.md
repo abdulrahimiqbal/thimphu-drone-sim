@@ -34,6 +34,16 @@ Fixed-wing and VTOL aircraft use energy per kilometre from their published range
 height in cruise distance, and hovering costs six times cruise power. The autopilot flies each route's planned
 profile, circles to climb before high ground, and circles down before landing. Buildings are obstacles.
 
+Wind (optional; the route matrix is flown in calm air): valley winds blow along rivers traced from the terrain,
+up-valley on summer afternoons (7 m/s) and down-valley on winter mornings (2.5 m/s), strongest in the lower half of
+the valley and fading toward the ridge tops; slope winds run in a thin layer up or down the hillsides; a chosen wind
+above the ridges is sheltered in the valleys, lifts on slopes facing it, sinks behind them and is gusty in their lee.
+
+Graphics: Sentinel-2 imagery on the 30 m terrain with sun shading and shadows near the aircraft; buildings with
+whitewashed, windowed walls, painted cornice bands and hip roofs coloured from the imagery; conifer and broadleaf
+trees where the imagery shows forest; wind streaks and windsocks. Aircraft shapes follow each type's configuration
+and approximate size (rotor layout, wing, booms, tail, tilt-rotor or tailsitter); they are not replicas.
+
 ### Data and credits
 
 - Terrain: Copernicus DEM GLO-30, tile N27E089 (© DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH

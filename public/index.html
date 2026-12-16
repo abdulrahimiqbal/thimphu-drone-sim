@@ -32,6 +32,7 @@ button{cursor:pointer}
 </style>
 <div id="view" aria-label="3D view of the Thimphu valley"></div>
 <div id="labels"></div>
+<canvas id="hudc" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;display:none" aria-hidden="true"></canvas>
 
 <style>
 #top{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;gap:10px;padding:10px 12px;flex-wrap:wrap;pointer-events:none}
@@ -166,7 +167,7 @@ input[type=range]{width:100%;accent-color:var(--cyan);min-height:32px}
 </style>
 <dialog id="setup" aria-labelledby="setup-h">
   <form class="dlg" id="setup-f" method="dialog">
-    <div><h2 id="setup-h">Plan a flight</h2><p class="small" style="margin:6px 0 0">Real terrain and imagery: lift and battery use change with the thin air, second by second. Contains modified Copernicus Sentinel data (25 October 2026) and the Copernicus DEM GLO-30. Buildings, roads and rivers: Overture Maps, © OpenStreetMap contributors (ODbL), with Microsoft and Google footprints; building heights are estimated from footprint size.</p></div>
+    <div><h2 id="setup-h">Plan a flight</h2><p class="small" style="margin:6px 0 0">Real terrain and imagery: lift and battery use change with the thin air, second by second. Contains modified Copernicus Sentinel data (25 October 2026) and the Copernicus DEM GLO-30. Aircraft shapes follow each type's configuration and approximate size; they are not replicas. Buildings, roads and rivers: Overture Maps, © OpenStreetMap contributors (ODbL), with Microsoft and Google footprints; building heights are estimated from footprint size.</p></div>
     <div class="grid2">
       <label class="f">Aircraft<select id="s-ac"></select></label>
       <label class="f">Route<select id="s-rt"></select></label>
@@ -184,8 +185,9 @@ input[type=range]{width:100%;accent-color:var(--cyan);min-height:32px}
     <div id="s-pred" class="note"></div>
     <p class="small" style="margin:0">The route matrix is in the <a href="https://claude.ai/artifact/ERYhVrdU8nRSTZAbvRbGgB" style="color:var(--cyan)">drone routes dashboard</a>; its numbers come from this simulator's autopilot flying every route with no wind.</p>
     <div class="grid2">
-      <label class="f">Wind<select id="s-wind"><option value="0">Calm</option><option value="4">Light, 4 m/s</option><option value="8">Afternoon valley wind, 8 m/s</option><option value="12">Strong, 12 m/s</option></select></label>
-      <label class="f">Wind from<select id="s-wdir"><option value="190">South, up the valley</option><option value="10">North, down the valley</option><option value="270">West</option><option value="90">East</option></select></label>
+      <label class="f">Wind<select id="s-wind"><option value="valley">Valley and slope winds for the season</option><option value="calm">Calm</option><option value="uniform">One wind everywhere</option></select></label>
+      <label class="f"><span id="s-wspdl">Wind above the ridges</span><select id="s-wspd"><option value="0">None</option><option value="4">4 m/s</option><option value="8">8 m/s</option><option value="12">12 m/s</option><option value="16">16 m/s</option></select></label>
+      <label class="f">From<select id="s-wdir"><option value="180">South</option><option value="225">South-west</option><option value="270">West</option><option value="315">North-west</option><option value="0">North</option><option value="45">North-east</option><option value="90">East</option><option value="135">South-east</option></select></label>
       <label class="f">Control<select id="s-ctl"><option value="auto">Autopilot flies the route</option><option value="man">I fly it</option></select></label>
       <label class="f">Terrain detail<select id="s-det"><option value="1">High, 30 m</option><option value="2">Lighter, 60 m</option></select></label>
     </div>
@@ -293,25 +295,61 @@ async function load() {
 const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-let shaderFail = false;
-if (renderer.debug) renderer.debug.onShaderError = (gl, prog, vs, fs) => { shaderFail = true; console.warn('shader fallback:', gl.getShaderInfoLog(fs) || gl.getShaderInfoLog(vs) || gl.getProgramInfoLog(prog)); };
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
+if (renderer.debug) renderer.debug.onShaderError = (gl, prog, vs, fs) => { console.warn('shader error, plain terrain used:', gl.getShaderInfoLog(fs) || gl.getShaderInfoLog(vs) || gl.getProgramInfoLog(prog)); if (tMat && tMat.onBeforeCompile) { tMat.onBeforeCompile = () => {}; tMat.needsUpdate = true; } };
 $('view').append(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 90000);
-const SKY = { summer: [0x9db7d4, 0x5f86c0], winter: [0xb8d0ea, 0x3f6fb8] };
-scene.fog = new THREE.Fog(0xa9bfd8, 4000, 52000);
-const hemi = new THREE.HemisphereLight(0xdfe9ff, 0x4a5a3a, 1.4); scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff1dc, 2.2); scene.add(sun);
+const SKY = { summer: { bot: 0xaec3d9, top: 0x4f7dc0, hemi: 1.9, sun: 1.75, sunCol: 0xfff3e0, az: 235, el: 52, clouds: 34 },
+              winter: { bot: 0xc5d6ea, top: 0x3a6cc0, hemi: 2.1, sun: 1.9, sunCol: 0xffe2bf, az: 128, el: 22, clouds: 9 } };
+scene.fog = new THREE.Fog(0xaec3d9, 5000, 55000);
+const hemi = new THREE.HemisphereLight(0xe2ecff, 0x7d7464, 1.9); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff3e0, 1.75); scene.add(sun); scene.add(sun.target);
+const sunDir = new THREE.Vector3(0, 1, 0);
+let sunShadows = true, shadowTick = 0;
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+{ const sc = sun.shadow.camera; sc.left = -260; sc.right = 260; sc.top = 260; sc.bottom = -260; sc.near = 50; sc.far = 5000; }
+sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.8;
 const P = (x, y, z) => new THREE.Vector3(x, z, -y);   // sim (east, north, up) -> three
 let skyMat;
 {
   skyMat = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(0x5f86c0) }, bot: { value: new THREE.Color(0xa9bfd8) } },
+    uniforms: { top: { value: new THREE.Color(0x4f7dc0) }, bot: { value: new THREE.Color(0xaec3d9) }, sunDir: { value: sunDir } },
     vertexShader: 'varying vec3 vp; void main(){ vp = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 bot; varying vec3 vp; void main(){ float t = clamp(vp.y*2.2+0.05,0.0,1.0); gl_FragColor = vec4(mix(bot,top,t),1.0); }' });
+    fragmentShader: `uniform vec3 top; uniform vec3 bot; uniform vec3 sunDir; varying vec3 vp;
+      void main(){ float t = clamp(vp.y * 2.2 + 0.05, 0.0, 1.0); vec3 c = mix(bot, top, pow(t, 0.8));
+        float d = max(dot(normalize(vp), sunDir), 0.0); c += vec3(1.0, 0.92, 0.8) * (pow(d, 900.0) * 3.0 + pow(d, 12.0) * 0.22);
+        gl_FragColor = vec4(c, 1.0); }` });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(80000, 32, 16), skyMat); sky.renderOrder = -1; sky.frustumCulled = false;
   scene.add(sky); scene.userData.sky = sky;
 }
+function setSky(season) {
+  const k = SKY[season]; skyMat.uniforms.top.value.setHex(k.top); skyMat.uniforms.bot.value.setHex(k.bot); scene.fog.color.setHex(k.bot); renderer.setClearColor(k.bot);
+  hemi.intensity = k.hemi; sun.intensity = k.sun; sun.color.setHex(k.sunCol);
+  const az = k.az * DEG, el = k.el * DEG; sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+  buildClouds(k.clouds);
+}
+function updSun(focus) { // the shadow box follows the patch of ground under the aircraft
+  sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(sunDir, 2500);
+  sun.castShadow = sunShadows;
+  if (sunShadows && (shadowTick++ % 2 === 0)) renderer.shadowMap.needsUpdate = true;
+}
+/* clouds: soft sprites well above the ridges; more on summer afternoons */
+const cloudGroup = new THREE.Group(); scene.add(cloudGroup);
+const cloudTex = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d');
+  for (let i = 0; i < 26; i++) { const px = 40 + Math.random() * 176, py = 50 + Math.random() * 46, r = 18 + Math.random() * 34, gr = x.createRadialGradient(px, py, 0, px, py, r);
+    gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 256, 128); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+function buildClouds(n) {
+  for (const c of [...cloudGroup.children]) cloudGroup.remove(c);
+  const m = new THREE.SpriteMaterial({ map: cloudTex, transparent: true, depthWrite: false, fog: true, color: 0xffffff });
+  for (let i = 0; i < n; i++) {
+    const cx = (hash2(i, 3) - 0.5) * 46000, cy = (hash2(i, 9) - 0.5) * 36000, cz = 4400 + hash2(i, 5) * 1200;
+    for (let j = 0; j < 6; j++) { const s = new THREE.Sprite(m); const w = 900 + hash2(i * 7 + j, 2) * 1400; s.scale.set(w, w * 0.45, 1);
+      s.position.copy(P(cx + (hash2(i, j + 11) - 0.5) * 1800, cy + (hash2(j + 13, i) - 0.5) * 1200, cz + (hash2(i + j, 17) - 0.5) * 250)); cloudGroup.add(s); }
+  }
+}
+
 let terrainGroup = null, groundTex = null, terrainStride = 0, tMat = null;
 function noiseTex() { // tileable value noise, two octaves in two channels
   const N = 256, d = new Uint8Array(N * N * 4), r = (i, j, s) => { let h = (i * 374761393 + j * 668265263 + s * 2147483647) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -324,47 +362,27 @@ function noiseTex() { // tileable value noise, two octaves in two channels
   }
   const t = new THREE.DataTexture(d, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
 }
-function terrainMaterial() {
+function terrainMaterial() { // satellite picture, lit by the sun and sky, with fine detail near the camera, and shadows
   if (tMat) return tMat;
-  // sun of the satellite pass (late morning, from the south-east) so the added shading agrees with the picture's own shadows
-  const az = 148 * DEG, el = 46 * DEG;
-  tMat = new THREE.ShaderMaterial({
-    fog: true, side: THREE.DoubleSide,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: null }, detail: { value: null }, sunDir: { value: new THREE.Vector3() }, camPos: { value: new THREE.Vector3() } }]),
-    vertexShader: `#include <common>
-#include <fog_pars_vertex>
-#include <logdepthbuf_pars_vertex>
-varying vec2 vUv; varying vec3 vN; varying vec3 vW;
-void main(){ vUv = uv; vN = normal; vW = (modelMatrix * vec4(position, 1.0)).xyz;
-  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;
-  #include <logdepthbuf_vertex>
-  #include <fog_vertex>
-}`,
-    fragmentShader: `#include <common>
-#include <fog_pars_fragment>
-#include <logdepthbuf_pars_fragment>
-uniform sampler2D map; uniform sampler2D detail; uniform vec3 sunDir; uniform vec3 camPos;
-varying vec2 vUv; varying vec3 vN; varying vec3 vW;
-void main(){
-  #include <logdepthbuf_fragment>
-  vec3 c = texture2D(map, vUv).rgb;
-  float d = max(dot(normalize(vN), sunDir), 0.0);
-  c *= 0.72 + 0.46 * d;
-  float k = 1.0 - smoothstep(120.0, 3000.0, length(vW - camPos));
-  float n1 = texture2D(detail, vW.xz / 41.0).r, n2 = texture2D(detail, vW.xz / 233.0).g;
-  c *= 1.0 + k * ((n1 - 0.5) * 0.55 + (n2 - 0.5) * 0.35);
-  gl_FragColor = vec4(c, 1.0);
-  #include <colorspace_fragment>
-  #include <fog_fragment>
-}` });
-  tMat.uniforms.map.value = groundTex; tMat.uniforms.detail.value = noiseTex();
-  tMat.uniforms.sunDir.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+  const detail = noiseTex(), camPos = { value: new THREE.Vector3() };
+  tMat = new THREE.MeshLambertMaterial({ map: groundTex, side: THREE.DoubleSide });
+  tMat.userData.camPos = camPos;
+  tMat.onBeforeCompile = (sh) => {
+    sh.uniforms.detail = { value: detail }; sh.uniforms.camPos = camPos;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform sampler2D detail; uniform vec3 camPos;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      { float k = 1.0 - smoothstep(120.0, 3000.0, length(vWp - camPos));
+        float n1 = texture2D(detail, vWp.xz / 41.0).r, n2 = texture2D(detail, vWp.xz / 233.0).g;
+        diffuseColor.rgb *= 1.0 + k * ((n1 - 0.5) * 0.55 + (n2 - 0.5) * 0.35); }`);
+  };
   return tMat;
 }
 function buildTerrain(stride) {
   if (terrainGroup && terrainStride === stride) return;
   if (terrainGroup) { scene.remove(terrainGroup); terrainGroup.traverse((o) => o.geometry && o.geometry.dispose()); }
-  terrainStride = stride;
+  terrainStride = stride; sunShadows = stride === 1;
   if (!groundTex) {
     groundTex = new THREE.Texture(groundImg); groundTex.colorSpace = THREE.SRGBColorSpace; groundTex.flipY = false;
     groundTex.anisotropy = renderer.capabilities.getMaxAnisotropy(); groundTex.generateMipmaps = true; groundTex.minFilter = THREE.LinearMipmapLinearFilter; groundTex.needsUpdate = true;
@@ -388,7 +406,7 @@ function buildTerrain(stride) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
-    terrainGroup.add(new THREE.Mesh(geo, mat));
+    const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; terrainGroup.add(m);
   }
   scene.add(terrainGroup);
 }
@@ -404,29 +422,70 @@ function meshH(x, y) { // height on the rendered terrain mesh, same triangle spl
   return fc + fr <= 1 ? a + (b - a) * fc + (cc - a) * fr : d + (cc - d) * (1 - fc) + (b - d) * (1 - fr);
 }
 function ring(L, k) { const a = L.start[k], b = k + 1 < L.start.length ? L.start[k + 1] : L.coords.length / 2, pts = []; for (let i = a; i < b; i++) pts.push([L.coords[2 * i] / 10, L.coords[2 * i + 1] / 10]); return pts; }
+// one window bay (3 m wide, one 3.2 m storey) in the local style: whitewashed wall, timber frame, painted band above
+const facadeTex = (() => {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128; const x = c.getContext('2d');
+  x.fillStyle = '#f2efe8'; x.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 400; i++) { x.fillStyle = `rgba(120,110,95,${Math.random() * 0.05})`; x.fillRect(Math.random() * 128, Math.random() * 128, 2 + Math.random() * 5, 2 + Math.random() * 5); }
+  x.fillStyle = '#5b3a24'; x.fillRect(34, 30, 60, 66);                      // timber frame
+  x.fillStyle = '#26313a'; x.fillRect(41, 38, 46, 52);                      // glass
+  x.fillStyle = 'rgba(160,190,215,0.35)'; x.fillRect(41, 38, 20, 52);
+  x.fillStyle = '#5b3a24'; x.fillRect(62, 38, 4, 52); x.fillRect(41, 60, 46, 3);
+  const cols = ['#a33a2a', '#2f6b4a', '#d0a035', '#2c5c8a'];
+  for (let i = 0; i < 10; i++) { x.fillStyle = cols[i % 4]; x.fillRect(30 + i * 7, 20, 6, 7); }  // painted band over the window
+  x.fillStyle = '#5b3a24'; x.fillRect(30, 18, 68, 2); x.fillRect(30, 27, 68, 2);
+  x.fillStyle = '#e6e1d6'; x.fillRect(30, 96, 68, 4);                      // sill
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+})();
+function obb(pts) { // principal-axis rectangle around a footprint
+  let mx = 0, my = 0; for (const [x, y] of pts) { mx += x; my += y; } mx /= pts.length; my /= pts.length;
+  let sxx = 0, syy = 0, sxy = 0; for (const [x, y] of pts) { const dx = x - mx, dy = y - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+  const a = 0.5 * Math.atan2(2 * sxy, sxx - syy), ux = Math.cos(a), uy = Math.sin(a);
+  let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; for (const [x, y] of pts) { const u = (x - mx) * ux + (y - my) * uy, v = -(x - mx) * uy + (y - my) * ux; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+  return { mx, my, ux, uy, u0, u1, v0, v1 };
+}
+function polyArea(pts) { let a = 0; for (let i = 0; i < pts.length; i++) { const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length]; a += x1 * y2 - x2 * y1; } return Math.abs(a) / 2; }
 function buildCity() {
   for (const ch of [...cityGroup.children]) { cityGroup.remove(ch); ch.geometry.dispose(); }
-  const TILE = 2000, tiles = new Map(), get = (x, y) => { const k = Math.floor(x / TILE) + ',' + Math.floor(y / TILE); let t = tiles.get(k); if (!t) { t = { p: [], n: [], c: [], cx: (Math.floor(x / TILE) + 0.5) * TILE, cy: (Math.floor(y / TILE) + 0.5) * TILE }; tiles.set(k, t); } return t; };
-  const B = city.buildings, col = new THREE.Color(), wall = new THREE.Color();
+  const TILE = 2000, tiles = new Map(), get = (x, y) => { const k = Math.floor(x / TILE) + ',' + Math.floor(y / TILE); let t = tiles.get(k); if (!t) { t = { w: { p: [], n: [], c: [], u: [] }, r: { p: [], n: [], c: [] }, cx: (Math.floor(x / TILE) + 0.5) * TILE, cy: (Math.floor(y / TILE) + 0.5) * TILE }; tiles.set(k, t); } return t; };
+  const B = city.buildings, roofC = new THREE.Color(), wall = new THREE.Color(), band = new THREE.Color(0x6e3622), hsl = {};
+  const tri = (T, a, b, c, col) => { const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]; let nx = ab[1] * ac[2] - ab[2] * ac[1], ny = ab[2] * ac[0] - ab[0] * ac[2], nz = ab[0] * ac[1] - ab[1] * ac[0]; const l = Math.hypot(nx, ny, nz) || 1; if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+    for (const v of [a, b, c]) { T.p.push(...v); T.n.push(nx / l, ny / l, nz / l); T.c.push(col.r, col.g, col.b); } };
   for (let k = 0; k < B.base.length; k++) {
     const pts = ring(B, k), base = B.base[k] / 10, top = base + B.height[k] / 10;
     let cx = 0, cy = 0; for (const [x, y] of pts) { cx += x; cy += y; } cx /= pts.length; cy /= pts.length;
-    const t = get(cx, cy), v = 0.86 + 0.1 * hash2(k, 7);
-    wall.setRGB(0.95 * v, 0.91 * v, 0.83 * v, THREE.SRGBColorSpace);
-    col.setHex(B.color[k], THREE.SRGBColorSpace);
-    for (let i = 0; i < pts.length; i++) {
+    const t = get(cx, cy), v = 0.9 + 0.1 * hash2(k, 7), tint = hash2(k, 3);
+    wall.setRGB(v, v * (tint < 0.15 ? 0.93 : 0.985), v * (tint < 0.15 ? 0.8 : 0.95), THREE.SRGBColorSpace);   // mostly white, a few ochre
+    roofC.setHex(B.color[k], THREE.SRGBColorSpace); roofC.getHSL(hsl); roofC.setHSL(hsl.h, Math.min(1, hsl.s * 1.6 + 0.1), clamp(hsl.l * 1.05, 0.22, 0.55));
+    let per = 0;
+    for (let i = 0; i < pts.length; i++) { // walls, with the facade texture laid out by bays and storeys
       const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length], dx = x2 - x1, dy = y2 - y1, l = Math.hypot(dx, dy) || 1, nx = dy / l, nz = dx / l;
-      const q = [[x1, base, -y1], [x2, base, -y2], [x2, top, -y2], [x1, base, -y1], [x2, top, -y2], [x1, top, -y1]];
-      for (const [a, b, c] of q) { t.p.push(a, b, c); t.n.push(nx, 0, nz); t.c.push(wall.r, wall.g, wall.b); }
+      const u0 = per / 3, u1 = (per + l) / 3, v1 = (top - base - 0.8) / 3.2; per += l;
+      const q = [[x1, base, -y1, u0, 0], [x2, base, -y2, u1, 0], [x2, top - 0.8, -y2, u1, v1], [x1, base, -y1, u0, 0], [x2, top - 0.8, -y2, u1, v1], [x1, top - 0.8, -y1, u0, v1]];
+      for (const [a, b, c, uu, vv] of q) { t.w.p.push(a, b, c); t.w.n.push(nx, 0, nz); t.w.c.push(wall.r, wall.g, wall.b); t.w.u.push(uu, vv); }
+      const qb = [[x1, top - 0.8, -y1], [x2, top - 0.8, -y2], [x2, top, -y2], [x1, top - 0.8, -y1], [x2, top, -y2], [x1, top, -y1]];   // painted cornice band
+      for (const [a, b, c] of qb) { t.r.p.push(a + nx * 0.05, b, c + nz * 0.05); t.r.n.push(nx, 0, nz); t.r.c.push(band.r, band.g, band.b); }
     }
-    const tri = THREE.ShapeUtils.triangulateShape(pts.map(([x, y]) => new THREE.Vector2(x, y)), []);
-    for (const f of tri) for (const i of [f[0], f[2], f[1]]) { t.p.push(pts[i][0], top, -pts[i][1]); t.n.push(0, 1, 0); t.c.push(col.r, col.g, col.b); }
+    const o = obb(pts), lu = o.u1 - o.u0, lv = o.v1 - o.v0, area = polyArea(pts);
+    if (area >= 20 && area / (lu * lv) > 0.78 && Math.min(lu, lv) < 32) { // pitched hip roof over the footprint's rectangle, with eaves
+      const e = 0.6, along = lu >= lv, L2 = (along ? lu : lv) / 2 + e, W2 = (along ? lv : lu) / 2 + e, rise = Math.min(4.5, Math.max(1.2, W2 * 0.55));
+      const mu = (o.u0 + o.u1) / 2, mv = (o.v0 + o.v1) / 2, ax = along ? [o.ux, o.uy] : [-o.uy, o.ux], bx = along ? [-o.uy, o.ux] : [o.ux, o.uy];
+      const cx0 = o.mx + o.ux * mu - o.uy * mv, cy0 = o.my + o.uy * mu + o.ux * mv;
+      const pt = (a, b, h) => [cx0 + ax[0] * a + bx[0] * b, top + h, -(cy0 + ax[1] * a + bx[1] * b)];
+      const c1 = pt(-L2, -W2, 0.1), c2 = pt(L2, -W2, 0.1), c3 = pt(L2, W2, 0.1), c4 = pt(-L2, W2, 0.1), r1 = pt(-L2 + W2, 0, rise), r2 = pt(L2 - W2, 0, rise);
+      tri(t.r, c1, c2, r2, roofC); tri(t.r, c1, r2, r1, roofC); tri(t.r, c3, c4, r1, roofC); tri(t.r, c3, r1, r2, roofC); tri(t.r, c2, c3, r2, roofC); tri(t.r, c4, c1, r1, roofC);
+    } else {
+      const tr = THREE.ShapeUtils.triangulateShape(pts.map(([x, y]) => new THREE.Vector2(x, y)), []);
+      for (const f of tr) for (const i of [f[0], f[2], f[1]]) { t.r.p.push(pts[i][0], top, -pts[i][1]); t.r.n.push(0, 1, 0); t.r.c.push(roofC.r, roofC.g, roofC.b); }
+    }
   }
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const mW = new THREE.MeshLambertMaterial({ map: facadeTex, vertexColors: true }), mR = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   for (const t of tiles.values()) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(t.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(t.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(t.c, 3));
-    g.computeBoundingSphere(); const m = new THREE.Mesh(g, mat); m.userData.tile = [t.cx, t.cy]; cityGroup.add(m);
+    const g = new THREE.BufferGeometry(), n = t.w.p.length / 3;
+    g.setAttribute('position', new THREE.Float32BufferAttribute([...t.w.p, ...t.r.p], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([...t.w.n, ...t.r.n], 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute([...t.w.c, ...t.r.c], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([...t.w.u, ...new Array(t.r.p.length / 3 * 2).fill(0)], 2));
+    g.addGroup(0, n, 0); g.addGroup(n, t.r.p.length / 3, 1); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, [mW, mR]); m.castShadow = true; m.receiveShadow = true; m.userData.tile = [t.cx, t.cy]; cityGroup.add(m);
   }
   // roads and rivers as ribbons draped on the terrain mesh; lakes as flat surfaces
   const ribbons = (L, colorOf, lift) => {
@@ -445,23 +504,43 @@ function buildCity() {
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); g.computeBoundingSphere();
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
-    m.userData.flat = true; cityGroup.add(m);
+    m.receiveShadow = true; m.userData.flat = true; cityGroup.add(m);
   };
-  ribbons(city.roads, (kind) => (kind ? 0x9c8a6c : 0x55585e), 0.45);
-  ribbons(city.rivers, () => 0x3d6478, 0.35);
+  ribbons(city.roads, (kind) => (kind ? 0x9c8a6c : 0x4f5257), 0.45);
+  ribbons(city.rivers, () => 0x4a7385, 0.35);
   { const p = [], L = city.lakes;
-    for (let k = 0; k < L.z.length; k++) { const pts = ring(L, k), z = L.z[k] / 10, tri = THREE.ShapeUtils.triangulateShape(pts.map(([x, y]) => new THREE.Vector2(x, y)), []); for (const f of tri) for (const i of [f[0], f[2], f[1]]) p.push(pts[i][0], z, -pts[i][1]); }
+    for (let k = 0; k < L.z.length; k++) { const pts = ring(L, k), z = L.z[k] / 10, tr = THREE.ShapeUtils.triangulateShape(pts.map(([x, y]) => new THREE.Vector2(x, y)), []); for (const f of tr) for (const i of [f[0], f[2], f[1]]) p.push(pts[i][0], z, -pts[i][1]); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); g.computeBoundingSphere();
-    cityGroup.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0x3d6478, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }))); }
+    cityGroup.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x3f6a80, roughness: 0.15, metalness: 0.1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }))); }
 }
 function updCity() { // draw buildings only within 9 km of the camera
   const cx = camera.position.x, cy = -camera.position.z;
   for (const m of cityGroup.children) if (m.userData.tile) m.visible = Math.hypot(m.userData.tile[0] - cx, m.userData.tile[1] - cy) < 9000;
 }
 
-/* forest: low-poly conifers near the aircraft wherever the satellite picture shows forest */
-let forest = null, treeMesh = null, treeAt = null, treeT = 0;
-const TREEMAX = 26000, TREE_R = 950, TREE_SP = 10;
+/* wind made visible: streaks drifting with the local wind around the aircraft */
+const STREAKS = 420, streak = { pos: new Float32Array(STREAKS * 3), age: new Float32Array(STREAKS), seg: null, w: {} };
+{ const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(STREAKS * 6), 3));
+  streak.seg = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.32, depthWrite: false })); streak.seg.frustumCulled = false; scene.add(streak.seg); }
+function windHere(x, y, z) { const w = terrain.windAt(x, y, z, sim.windCfg, streak.w); return [w.x + sim.windMean.x, w.y + sim.windMean.y, w.z]; }
+function updStreaks(sdt) {
+  const s = sim.s, R = Math.max(40, model.userData.look.span * 30), a = streak.seg.geometry.attributes.position.array;
+  const [wx0, wy0] = windHere(s.x, s.y, s.z); streak.seg.visible = Math.hypot(wx0, wy0) > 0.6 && camMode !== 'top';
+  if (!streak.seg.visible) return;
+  for (let i = 0; i < STREAKS; i++) {
+    let x = streak.pos[i * 3], y = streak.pos[i * 3 + 1], z = streak.pos[i * 3 + 2];
+    streak.age[i] -= sdt;
+    if (streak.age[i] <= 0 || Math.hypot(x - s.x, y - s.y, z - s.z) > R) { x = s.x + (Math.random() - 0.5) * 2 * R; y = s.y + (Math.random() - 0.5) * 2 * R; z = Math.max(terrain.at(x, y) + 2, s.z + (Math.random() - 0.5) * R); streak.age[i] = 3 + Math.random() * 5; }
+    const [wx, wy, wz] = windHere(x, y, z); x += wx * sdt; y += wy * sdt; z += wz * sdt;
+    streak.pos[i * 3] = x; streak.pos[i * 3 + 1] = y; streak.pos[i * 3 + 2] = z;
+    a[i * 6] = x; a[i * 6 + 1] = z; a[i * 6 + 2] = -y; a[i * 6 + 3] = x - wx * 0.5; a[i * 6 + 4] = z - wz * 0.5; a[i * 6 + 5] = -(y - wy * 0.5);
+  }
+  streak.seg.geometry.attributes.position.needsUpdate = true;
+}
+
+/* forest: conifers and broadleaf trees near the aircraft wherever the satellite picture shows forest */
+let forest = null, treeMeshes = null, treeAt = null, treeT = 0;
+const TREEMAX = 24000, TREE_R = 950, TREE_SP = 10;
 function buildForestMask() {
   const w = 2048, h = Math.round(2048 * groundImg.height / groundImg.width), cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   const x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(groundImg, 0, 0, w, h);
@@ -474,51 +553,71 @@ function buildForestMask() {
   forest = { w, h, m, col };
 }
 function hash2(i, j) { let h = (i * 73856093) ^ (j * 19349663); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+function mergeGeo(parts) { // [[geometry, [r, g, b]], ...] -> one geometry with vertex colours
+  const pos = [], nor = [], col = [];
+  for (const [g0, c] of parts) { const g = g0.index ? g0.toNonIndexed() : g0; g.computeVertexNormals(); const p = g.attributes.position.array, n = g.attributes.normal.array; for (let i = 0; i < p.length; i++) { pos.push(p[i]); nor.push(n[i]); } for (let i = 0; i < p.length / 3; i++) col.push(...c); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); return g;
+}
+function treeGeos() {
+  const bark = [0.42, 0.32, 0.24], leaf = [1, 1, 1], tr = (g, y) => { g.translate(0, y, 0); return g; };
+  const conifer = mergeGeo([[tr(new THREE.CylinderGeometry(0.025, 0.04, 0.3, 6), 0.15), bark], [tr(new THREE.ConeGeometry(0.3, 0.42, 8), 0.4), leaf], [tr(new THREE.ConeGeometry(0.24, 0.38, 8), 0.6), leaf], [tr(new THREE.ConeGeometry(0.16, 0.36, 8), 0.82), leaf]]);
+  const crown = new THREE.IcosahedronGeometry(0.36, 1); crown.scale(1, 0.78, 1);
+  const broad = mergeGeo([[tr(new THREE.CylinderGeometry(0.035, 0.055, 0.45, 6), 0.225), bark], [tr(crown, 0.66), leaf]]);
+  return [conifer, broad];
+}
 function updTrees(now) {
   if (!forest || !sim) return;
-  if (!treeMesh) {
-    const g = new THREE.ConeGeometry(0.3, 0.92, 7, 1); g.translate(0, 0.54, 0);
-    treeMesh = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: 0xffffff }), TREEMAX);
-    treeMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(TREEMAX * 3), 3); treeMesh.frustumCulled = false; scene.add(treeMesh);
+  if (!treeMeshes) {
+    treeMeshes = treeGeos().map((g) => { const m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ vertexColors: true }), TREEMAX); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(TREEMAX * 3), 3); m.frustumCulled = false; scene.add(m); return m; });
   }
   const s = sim.s, cx = s.x, cy = s.y, agl = camera.position.y - terrain.at(camera.position.x, -camera.position.z);
-  treeMesh.visible = agl < 900;
-  if (!treeMesh.visible || now - treeT < 300) return;
+  for (const m of treeMeshes) { m.visible = agl < 900; m.castShadow = sunShadows; }
+  if (agl >= 900 || now - treeT < 300) return;
   if (treeAt && Math.hypot(cx - treeAt.x, cy - treeAt.y) < 120) return;
   treeT = now; treeAt = { x: cx, y: cy };
   const gr = world.grid, W = (gr.cols - 1) * gr.dx, Hh = (gr.rows - 1) * gr.dy, M = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
-  let n = 0; const i0 = Math.floor((cx - TREE_R) / TREE_SP), i1 = Math.ceil((cx + TREE_R) / TREE_SP), j0 = Math.floor((cy - TREE_R) / TREE_SP), j1 = Math.ceil((cy + TREE_R) / TREE_SP);
-  for (let i = i0; i <= i1 && n < TREEMAX; i++) for (let j = j0; j <= j1 && n < TREEMAX; j++) {
+  const n = [0, 0]; const i0 = Math.floor((cx - TREE_R) / TREE_SP), i1 = Math.ceil((cx + TREE_R) / TREE_SP), j0 = Math.floor((cy - TREE_R) / TREE_SP), j1 = Math.ceil((cy + TREE_R) / TREE_SP);
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
     const hx = hash2(i, j), hy = hash2(j + 7, i - 3), x = (i + hx) * TREE_SP, y = (j + hy) * TREE_SP;
     if ((x - cx) ** 2 + (y - cy) ** 2 > TREE_R * TREE_R) continue;
     const u = (x - gr.x0) / W, v = (gr.y0 - y) / Hh; if (u < 0 || u > 1 || v < 0 || v > 1) continue;
     const mi = Math.round((1 - v) * (forest.h - 1)) * forest.w + Math.round(u * (forest.w - 1));
     if (forest.m[mi] / 255 < hash2(i * 3 + 1, j * 5 + 2) || terrain.roof(x, y) > -1e8) continue;
-    const ht = 14 + 16 * hash2(i - 11, j + 13), top = meshH(x, y) + 0.3 * ht;
-    p.set(x, top - ht, -y); sc.set(ht * (0.8 + 0.4 * hx), ht, ht * (0.8 + 0.4 * hx)); q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, hy * 6.28);
-    M.compose(p, q, sc); treeMesh.setMatrixAt(n, M);
-    const k = 0.55 + 0.25 * hash2(j, i);
-    c.setRGB(forest.col[mi * 3] / 255 * k, forest.col[mi * 3 + 1] / 255 * k, forest.col[mi * 3 + 2] / 255 * k, THREE.SRGBColorSpace); treeMesh.setColorAt(n, c);
-    n++;
+    const gz = meshH(x, y), sp = hash2(i + 5, j - 9) < (gz < 2700 ? 0.5 : 0.12) ? 1 : 0;   // broadleaf mostly lower down
+    if (n[sp] >= TREEMAX) continue;
+    const ht = sp ? 10 + 10 * hash2(i - 11, j + 13) : 16 + 16 * hash2(i - 11, j + 13), top = gz + 0.28 * ht, wd = ht * (sp ? 0.75 + 0.4 * hx : 0.8 + 0.35 * hx);
+    p.set(x, top - ht, -y); sc.set(wd, ht, wd); q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, hy * 6.28);
+    M.compose(p, q, sc); treeMeshes[sp].setMatrixAt(n[sp], M);
+    const k = (sp ? 0.75 : 0.6) + 0.25 * hash2(j, i);
+    c.setRGB(forest.col[mi * 3] / 255 * k, forest.col[mi * 3 + 1] / 255 * k * (sp ? 1.05 : 1), forest.col[mi * 3 + 2] / 255 * k, THREE.SRGBColorSpace); treeMeshes[sp].setColorAt(n[sp], c);
+    n[sp]++;
   }
-  treeMesh.count = n; treeMesh.instanceMatrix.needsUpdate = true; treeMesh.instanceColor.needsUpdate = true;
+  treeMeshes.forEach((m, k) => { m.count = n[k]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; });
 }
 
-/* landmarks: hub buildings, beacons, labels */
+/* landmarks: hub buildings, windsocks, beacons, labels */
 const labels = [];
 function addLabel(text, pos, cls, maxD) { const el = document.createElement('div'); el.className = 'lab ' + (cls || ''); el.textContent = text; $('labels').append(el); labels.push({ el, pos, maxD: maxD || 30000 }); return el; }
 const markGroup = new THREE.Group(); scene.add(markGroup);
 function circleTex(fn) { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); fn(x); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
 const padTex = circleTex((x) => { x.fillStyle = '#2a3140'; x.fillRect(0, 0, 128, 128); x.strokeStyle = '#f7e463'; x.lineWidth = 8; x.beginPath(); x.arc(64, 64, 52, 0, 7); x.stroke(); x.fillStyle = '#f7e463'; x.font = 'bold 64px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('H', 64, 68); });
 const shadowTex = circleTex((x) => { const gr = x.createRadialGradient(64, 64, 4, 64, 64, 62); gr.addColorStop(0, 'rgba(0,0,0,0.85)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); });
+const socks = [];
 function buildMarks() {
   for (const h of Object.values(world.hubs)) {
     let lo = 1e9; for (let a = 0; a < 16; a++) lo = Math.min(lo, terrain.dsm(h.x + 9 * Math.cos(a), h.y + 9 * Math.sin(a)));
     const ht = h.pad - lo + 2;
-    const b = new THREE.Mesh(new THREE.BoxGeometry(20, ht, 20), new THREE.MeshLambertMaterial({ color: 0xc9c2b4 }));
-    b.position.copy(P(h.x, h.y, h.pad - ht / 2 - 0.05)); markGroup.add(b);
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(18, 18), new THREE.MeshBasicMaterial({ map: padTex }));
-    top.rotation.x = -Math.PI / 2; top.position.copy(P(h.x, h.y, h.pad + 0.02)); markGroup.add(top);
+    const g = new THREE.BoxGeometry(20, ht, 20), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 20 / 3, uv.getY(i) * ht / 3.2);
+    const b = new THREE.Mesh(g, [0, 1, 2, 3, 4, 5].map((f) => (f === 2 || f === 3 ? new THREE.MeshLambertMaterial({ color: 0xbdb6a8 }) : new THREE.MeshLambertMaterial({ map: facadeTex }))));
+    b.position.copy(P(h.x, h.y, h.pad - ht / 2 - 0.05)); b.castShadow = b.receiveShadow = true; markGroup.add(b);
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(18, 18), new THREE.MeshLambertMaterial({ map: padTex }));
+    top.rotation.x = -Math.PI / 2; top.position.copy(P(h.x, h.y, h.pad + 0.02)); top.receiveShadow = true; markGroup.add(top);
+    // antenna mast and a windsock at the pad's corner
+    markGroup.add(rod(P(h.x - 8, h.y - 8, h.pad), P(h.x - 8, h.y - 8, h.antenna), 0.06, mat(0x9aa0a8, 0.5, 0.4)));
+    markGroup.add(rod(P(h.x + 8, h.y + 8, h.pad), P(h.x + 8, h.y + 8, h.pad + 5), 0.05, mat(0xd8dade, 0.5, 0.2)));
+    const sock = new THREE.Group(), cone = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.12, 2.2, 12, 1, true), new THREE.MeshLambertMaterial({ color: 0xff6a1a, side: THREE.DoubleSide }));
+    cone.rotation.x = Math.PI / 2; cone.position.z = -1.1; sock.add(cone); sock.position.copy(P(h.x + 8, h.y + 8, h.pad + 4.8)); sock.rotation.order = 'YXZ'; markGroup.add(sock);
+    socks.push({ sock, x: h.x + 8, y: h.y + 8, z: h.pad + 5 });
     addLabel(h.name, P(h.x, h.y, h.pad + 40), 'hub', 60000);
   }
   for (const d of Object.values(world.dests)) {
@@ -527,67 +626,152 @@ function buildMarks() {
     d.lab = addLabel(d.name, P(d.x, d.y, d.ground + 150), '', 45000);
   }
 }
-
-/* aircraft models (generic shapes by type) */
-const LOOK = {
-  fc100: { style: 'multi', span: 3.0, arms: 4, coax: 1, box: 1 }, fc30: { style: 'multi', span: 2.8, arms: 4, coax: 1, box: 1 },
-  m400: { style: 'multi', span: 1.5, arms: 4 }, m4t: { style: 'multi', span: 0.6, arms: 4 }, m4td: { style: 'multi', span: 0.65, arms: 4 },
-  mtm2: { style: 'multi', span: 1.2, arms: 4, box: 1 }, mtm3: { style: 'multi', span: 1.8, arms: 6, box: 1 },
-  wc198: { style: 'tilt', span: 2.0, len: 1.5 }, zp1: { style: 'plane', span: 3.3, len: 2.0 }, zp2: { style: 'vtol', span: 3.4, len: 2.6 },
-  avy: { style: 'vtol', span: 2.4, len: 1.6 }, qtrin: { style: 'vtol', span: 2.4, len: 1.1 }, wray: { style: 'tail', span: 1.8, len: 0.9 },
-  wraystd: { style: 'tail', span: 1.8, len: 0.9 }, cw20e: { style: 'vtol', span: 3.6, len: 2.2 }, cw25: { style: 'vtol', span: 4.4, len: 2.6 },
-  dqevo: { style: 'vtol', span: 2.7, len: 1.4 },
-};
-const mBody = new THREE.MeshStandardMaterial({ color: 0xe8ebf0, roughness: 0.55, metalness: 0.1 });
-const mDark = new THREE.MeshStandardMaterial({ color: 0x2b313c, roughness: 0.6 });
-const mAcc = new THREE.MeshStandardMaterial({ color: 0x4fc1c6, roughness: 0.5 });
-const mCargo = new THREE.MeshStandardMaterial({ color: 0xf7e463, roughness: 0.7 });
-const mDisc = new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
-function box(w, h, l, m) { return new THREE.Mesh(new THREE.BoxGeometry(w, h, l), m); }
-function rotor(r) {
-  const g = new THREE.Group(); const d = new THREE.Mesh(new THREE.CircleGeometry(r, 24), mDisc); d.rotation.x = -Math.PI / 2; g.add(d);
-  const bl = box(r * 2, r * 0.02 + 0.004, r * 0.14, mDark); g.add(bl); g.userData.blade = bl; return g;
+function updSocks() { // point downwind; hang down in light air
+  for (const k of socks) { const [wx, wy] = windHere(k.x, k.y, k.z + 8), sp = Math.hypot(wx, wy);
+    k.sock.rotation.y = Math.atan2(-wx, wy); k.sock.rotation.x = -(1 - Math.min(1, sp / 7)) * 1.3; }
 }
+
+/* aircraft models: generic, unbranded shapes that follow each aircraft's real configuration and approximate size
+   (rotor count and layout, coaxial props, wing, booms and tail, tilt-rotor or tailsitter). Not replicas. */
+const AC3D = {
+  fc100: { t: 'multi', arms: 4, coax: 1, reach: 1.25, prop: 1.4, body: [0.8, 0.45, 1.0], gear: 'tall', cargo: [0.95, 0.6, 0.95], tone: 'dark' },
+  fc30: { t: 'multi', arms: 4, coax: 1, reach: 1.05, prop: 1.37, body: [0.62, 0.36, 0.82], gear: 'tall', cargo: [0.78, 0.5, 0.78], tone: 'dark' },
+  m400: { t: 'multi', arms: 4, reach: 0.54, prop: 0.56, body: [0.3, 0.16, 0.46], gear: 'skid', gimbal: 1, tone: 'dark' },
+  m4t: { t: 'multi', arms: 4, reach: 0.19, prop: 0.24, body: [0.1, 0.08, 0.26], gear: 'none', gimbal: 1, tone: 'dark' },
+  m4td: { t: 'multi', arms: 4, reach: 0.22, prop: 0.27, body: [0.12, 0.09, 0.29], gear: 'none', gimbal: 1, tone: 'dark' },
+  mtm2: { t: 'multi', arms: 4, reach: 0.48, prop: 0.46, body: [0.3, 0.18, 0.3], gear: 'skid', cargo: [0.34, 0.22, 0.3], tone: 'light' },
+  mtm3: { t: 'multi', arms: 6, reach: 0.75, prop: 0.55, body: [0.4, 0.22, 0.46], gear: 'skid', cargo: [0.46, 0.28, 0.4], tone: 'light' },
+  wc198: { t: 'tilt', span: 1.98, chord: 0.24, len: 1.3, prop: 0.36, tone: 'light' },
+  zp1: { t: 'plane', span: 3.3, chord: 0.3, len: 1.9, prop: 0.5, tone: 'light' },
+  zp2: { t: 'lift', span: 3.4, chord: 0.32, len: 2.3, prop: 0.72, pusher: 0.55, tail: 'v', droid: 1, tone: 'light' },
+  avy: { t: 'lift', span: 2.4, chord: 0.27, len: 1.6, prop: 0.55, pusher: 0.42, tail: 'v', tone: 'light' },
+  qtrin: { t: 'trinity', span: 2.39, chord: 0.4, len: 0.95, prop: 0.36, tone: 'dark' },
+  wray: { t: 'tail', span: 1.3, chord: 0.3, prop: 0.4, tone: 'light' },
+  wraystd: { t: 'tail', span: 1.3, chord: 0.3, prop: 0.4, tone: 'light' },
+  cw20e: { t: 'lift', span: 3.6, chord: 0.36, len: 2.1, prop: 0.75, pusher: 0.6, tail: 'h', tone: 'light' },
+  cw25: { t: 'lift', span: 4.4, chord: 0.42, len: 2.5, prop: 0.85, pusher: 0.65, tail: 'h', tone: 'light' },
+  dqevo: { t: 'fwing', span: 2.69, chord: 0.46, len: 1.15, prop: 0.45, pusher: 0.4, tone: 'light' },
+};
+const MATS = {};
+function mat(hex, rough, metal, extra) { const k = hex + ':' + rough + ':' + metal + ':' + (extra ? JSON.stringify(extra) : ''); return MATS[k] || (MATS[k] = new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: metal || 0, ...(extra || {}) })); }
+const TONES = { dark: { body: 0x3b4048, part: 0x24282e, trim: 0x8a9099 }, light: { body: 0xe4e7ec, part: 0x30353d, trim: 0xb9c0c9 } };
+const mDisc = new THREE.MeshBasicMaterial({ color: 0x0c0c0c, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false });
+const mCargo = mat(0xd9b44a, 0.7, 0);
+function box(w, h, l, m) { return new THREE.Mesh(new THREE.BoxGeometry(w, h, l), m); }
+function rod(a, b, r, m, seg) { // cylinder from point a to point b
+  const d = new THREE.Vector3().subVectors(b, a), len = d.length(), g = new THREE.CylinderGeometry(r, r, len, seg || 10);
+  const mesh = new THREE.Mesh(g, m); mesh.position.copy(a).addScaledVector(d, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); return mesh;
+}
+function taperWing(half, t, c0, c1, sweep, side, m) { // one wing half from the root (x = 0) to the tip, chord along z
+  const g = new THREE.BoxGeometry(half, t, c0); g.translate(half / 2, 0, 0); const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) if (p.getX(i) > half / 2) { p.setZ(i, p.getZ(i) * c1 / c0 + sweep); p.setY(i, p.getY(i) * c1 / c0); }
+  g.computeVertexNormals(); const w = new THREE.Mesh(g, m); if (side < 0) w.scale.x = -1; return w;
+}
+function fuselage(len, r, m) { // streamlined body along z, nose toward -z
+  const pts = [[0, -0.5], [0.45, -0.46], [0.8, -0.36], [1, -0.18], [1, 0.12], [0.85, 0.3], [0.55, 0.42], [0.28, 0.5]].map(([a, b]) => new THREE.Vector2(a * r, b * len));
+  const g = new THREE.LatheGeometry(pts.reverse(), 16); g.rotateX(-Math.PI / 2); return new THREE.Mesh(g, m);
+}
+function propeller(d, m) { // hub, two blades and a blur disc; spins about its local y
+  const g = new THREE.Group(), spin = new THREE.Group(); g.add(spin);
+  spin.add(new THREE.Mesh(new THREE.CylinderGeometry(d * 0.05, d * 0.05, d * 0.05, 10), m));
+  for (const s of [-1, 1]) { const b = box(d * 0.46, Math.max(0.004, d * 0.012), d * 0.075, m); b.position.x = s * d * 0.25; b.rotation.x = s * 0.18; spin.add(b); }
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(d / 2, 28), mDisc); disc.rotation.x = -Math.PI / 2; g.add(disc);
+  g.userData = { spin, disc }; return g;
+}
+function navLight(color, size) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  s.scale.setScalar(size); return s;
+}
+const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.8)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
 function buildModel(id) {
-  const L = LOOK[id] || { style: 'multi', span: 1, arms: 4 }, root = new THREE.Group(), att = new THREE.Group(), body = new THREE.Group();
-  root.add(att); att.add(body); att.rotation.order = 'YXZ';
-  const rotors = [], s = L.span; let cargo = null;
-  if (L.style === 'multi') {
-    body.add(box(s * 0.28, s * 0.12, s * 0.34, mBody));
-    const top = box(s * 0.16, s * 0.05, s * 0.18, mAcc); top.position.y = s * 0.08; body.add(top);
-    for (let i = 0; i < L.arms; i++) {
-      const a = (i + 0.5) / L.arms * 2 * Math.PI, ax = Math.sin(a) * s * 0.42, az = Math.cos(a) * s * 0.42;
-      const arm = box(s * 0.035, s * 0.035, s * 0.42, mDark); arm.position.set(ax / 2, 0, az / 2); arm.rotation.y = a; body.add(arm);
-      const rr = L.arms === 6 ? s * 0.16 : s * 0.2;
-      const r1 = rotor(rr); r1.position.set(ax, s * 0.05, az); body.add(r1); rotors.push(r1);
-      if (L.coax) { const r2 = rotor(rr); r2.position.set(ax, -s * 0.04, az); body.add(r2); rotors.push(r2); }
+  const A = AC3D[id] || AC3D.m400, T = TONES[A.tone], root = new THREE.Group(), att = new THREE.Group(), body = new THREE.Group();
+  att.rotation.order = 'YXZ'; root.add(att); att.add(body);
+  const mB = mat(T.body, 0.5, 0.05), mP = mat(T.part, 0.6, 0.1), mT = mat(T.trim, 0.45, 0.2), mGlass = mat(0x1a2430, 0.15, 0.6);
+  const props = [], tilts = [], lights = [], V = (x, y, z) => new THREE.Vector3(x, y, z);
+  let span, h0, cargo = null, droid = null;
+  const addProp = (parent, d, x, y, z, kind) => { const p = propeller(d, mP); p.position.set(x, y, z); p.userData.kind = kind; parent.add(p); props.push(p); return p; };
+  if (A.t === 'multi') {
+    const [bw, bh, bl] = A.body, R = A.reach, d = A.prop; span = 2 * R + d; h0 = A.gear === 'tall' ? bh * 1.6 : A.gear === 'skid' ? bh * 1.2 : bh * 0.6;
+    const hull = new THREE.Mesh(new THREE.CapsuleGeometry(Math.min(bw, bh) / 2, Math.max(0.01, bl - Math.min(bw, bh)), 6, 12), mB);
+    hull.rotation.x = Math.PI / 2; hull.scale.set(bw / Math.min(bw, bh), 1, bh / Math.min(bw, bh)); body.add(hull);
+    const lid = box(bw * 0.7, bh * 0.25, bl * 0.55, mP); lid.position.y = bh * 0.5; body.add(lid);
+    for (let i = 0; i < A.arms; i++) {
+      const a = (i + 0.5) / A.arms * 2 * Math.PI, x = Math.sin(a) * R, z = -Math.cos(a) * R;
+      body.add(rod(V(0, 0, 0), V(x, bh * 0.15, z), Math.max(0.008, d * 0.035), mP));
+      const mot = new THREE.Mesh(new THREE.CylinderGeometry(d * 0.07, d * 0.07, d * 0.12, 12), mP); mot.position.set(x, bh * 0.15, z); body.add(mot);
+      addProp(body, d, x, bh * 0.15 + d * 0.1, z, 'lift');
+      if (A.coax) addProp(body, d, x, bh * 0.15 - d * 0.1, z, 'lift');
+      if (i === 0 || i === A.arms - 1) lights.push([i === 0 ? 0x34ff6a : 0xff3030, V(x, bh * 0.1, z)]);
     }
-    for (const sx of [-1, 1]) { const leg = box(s * 0.02, s * 0.16, s * 0.3, mDark); leg.position.set(sx * s * 0.12, -s * 0.11, 0); body.add(leg); }
-    if (L.box) { cargo = box(s * 0.2, s * 0.14, s * 0.24, mCargo); cargo.position.y = -s * 0.16; body.add(cargo); }
+    lights.push([0xffffff, V(0, bh * 0.2, bl * 0.5)], [0xffffff, V(0, bh * 0.7, 0), 'strobe']);
+    if (A.gear === 'tall') for (const sx of [-1, 1]) for (const sz of [-1, 1]) body.add(rod(V(sx * bw * 0.45, 0, sz * bl * 0.4), V(sx * bw * 0.9, -h0 + 0.02, sz * bl * 0.75), Math.max(0.01, d * 0.02), mP));
+    if (A.gear === 'skid') for (const sx of [-1, 1]) { body.add(rod(V(sx * bw * 0.6, -h0, -bl * 0.55), V(sx * bw * 0.6, -h0, bl * 0.55), Math.max(0.006, bh * 0.05), mP)); for (const sz of [-1, 1]) body.add(rod(V(sx * bw * 0.3, -bh * 0.3, sz * bl * 0.25), V(sx * bw * 0.6, -h0, sz * bl * 0.3), Math.max(0.005, bh * 0.04), mP)); }
+    if (A.gimbal) { const gb = new THREE.Mesh(new THREE.SphereGeometry(bh * 0.45, 14, 10), mP); gb.position.set(0, -bh * 0.55, -bl * 0.42); body.add(gb); const lens = new THREE.Mesh(new THREE.CircleGeometry(bh * 0.2, 12), mGlass); lens.position.set(0, -bh * 0.55, -bl * 0.42 - bh * 0.46); lens.rotation.y = Math.PI; body.add(lens); }
+    if (A.cargo) { cargo = box(A.cargo[0], A.cargo[1], A.cargo[2], mCargo); cargo.position.y = -bh * 0.5 - A.cargo[1] / 2; body.add(cargo); }
   } else {
-    const len = L.len, fus = new THREE.Mesh(new THREE.CylinderGeometry(len * 0.09, len * 0.06, len, 12), mBody);
-    fus.rotation.x = Math.PI / 2; body.add(fus);
-    const wing = box(s, len * 0.035, len * 0.22, mBody); wing.position.set(0, len * 0.04, -len * 0.02); body.add(wing);
-    const tipL = box(s * 0.06, len * 0.04, len * 0.2, mAcc); tipL.position.set(-s / 2, len * 0.04, -len * 0.02); body.add(tipL);
-    const tipR = tipL.clone(); tipR.position.x = s / 2; body.add(tipR);
-    if (L.style !== 'tail') {
-      const ht = box(s * 0.32, len * 0.025, len * 0.12, mBody); ht.position.set(0, len * 0.04, len * 0.46); body.add(ht);
-      const vt = box(len * 0.025, len * 0.18, len * 0.12, mBody); vt.position.set(0, len * 0.12, len * 0.46); body.add(vt);
-      const pr = rotor(len * 0.14); pr.rotation.x = Math.PI / 2; pr.position.set(0, 0, len * 0.52); body.add(pr); rotors.push(pr); pr.userData.pusher = 1;
+    span = A.span; const L = A.len || A.chord * 2.4, c = A.chord, t = c * 0.12, half = span / 2;
+    const wingY = A.t === 'plane' ? c * 0.35 : 0, sweep = A.t === 'trinity' || A.t === 'fwing' || A.t === 'tail' ? c * 0.55 : c * 0.05;
+    const c1 = A.t === 'trinity' || A.t === 'fwing' || A.t === 'tail' ? c * 0.55 : c * 0.65;
+    for (const sd of [-1, 1]) { const w = taperWing(half, t, c, c1, sweep, sd, mB); w.position.set(0, wingY, A.t === 'fwing' || A.t === 'trinity' || A.t === 'tail' ? 0 : -L * 0.05); body.add(w); }
+    if (A.t !== 'tail') { const f = fuselage(L, A.t === 'fwing' || A.t === 'trinity' ? c * 0.32 : L * 0.075, mB); body.add(f); const cv = new THREE.Mesh(new THREE.SphereGeometry(L * 0.05, 12, 8), mGlass); cv.position.set(0, L * 0.05, -L * 0.36); cv.scale.set(1, 0.6, 1.6); body.add(cv); }
+    else { const pod = new THREE.Mesh(new THREE.CapsuleGeometry(c * 0.18, c * 0.6, 6, 12), mB); pod.rotation.x = Math.PI / 2; body.add(pod); }
+    h0 = A.t === 'tail' ? c * 0.2 : L * 0.12;
+    lights.push([0xff3030, V(-half, wingY, sweep)], [0x34ff6a, V(half, wingY, sweep)], [0xffffff, V(0, wingY + L * 0.04, L * 0.5)], [0xffffff, V(0, wingY + L * 0.08, 0), 'strobe']);
+    const winglets = A.t === 'trinity' || A.t === 'fwing';
+    if (winglets) for (const sd of [-1, 1]) { const wl = box(0.006 + t * 0.4, c1 * 0.7, c1 * 0.8, mB); wl.position.set(sd * half, c1 * 0.3, sweep + c1 * 0.1); body.add(wl); }
+    if (A.t === 'lift' || A.t === 'fwing') { // two booms with four lift rotors, pusher at the back
+      const bx = Math.max(A.prop * 0.62, half * 0.42), z0 = -L * 0.48, z1 = L * 0.55;
+      for (const sd of [-1, 1]) {
+        body.add(rod(V(sd * bx, -t, z0), V(sd * bx, -t, z1), A.prop * 0.035, mP));
+        for (const zz of [z0, z1 - (A.tail === 'h' ? A.prop * 0.55 : 0)]) { addProp(body, A.prop, sd * bx, A.prop * 0.07, zz, 'vlift'); const m2 = new THREE.Mesh(new THREE.CylinderGeometry(A.prop * 0.06, A.prop * 0.06, A.prop * 0.1, 10), mP); m2.position.set(sd * bx, A.prop * 0.02, zz); body.add(m2); }
+      }
+      if (A.tail === 'h') { const hs = box(bx * 2 + 0.05, t * 0.8, c * 0.45, mB); hs.position.set(0, c * 0.25, z1); body.add(hs); for (const sd of [-1, 1]) { const vf = box(t * 0.8, c * 0.55, c * 0.4, mB); vf.position.set(sd * bx, c * 0.25, z1 - c * 0.05); body.add(vf); } }
+      if (A.tail === 'v') for (const sd of [-1, 1]) { const vf = box(t * 0.8, c * 0.7, c * 0.45, mB); vf.position.set(sd * L * 0.06, L * 0.06, L * 0.46); vf.rotation.z = sd * 0.6; body.add(vf); }
+      const pp = addProp(body, A.pusher, 0, 0, (A.t === 'fwing' ? c * 0.75 : L * 0.52), 'cruise'); pp.rotation.x = Math.PI / 2;
     }
-    if (L.style === 'vtol') for (const sx of [-1, 1]) {
-      const boom = box(len * 0.035, len * 0.035, len * 0.95, mDark); boom.position.set(sx * s * 0.25, len * 0.02, 0.05 * len); body.add(boom);
-      for (const sz of [-1, 1]) { const r = rotor(len * 0.17); r.position.set(sx * s * 0.25, len * 0.07, sz * len * 0.42 + 0.05 * len); body.add(r); rotors.push(r); r.userData.lift = 1; }
+    if (A.t === 'plane') {
+      const hs = box(span * 0.32, t * 0.8, c * 0.6, mB); hs.position.set(0, L * 0.02, L * 0.46); body.add(hs);
+      const vf = box(t * 0.8, c * 0.8, c * 0.6, mB); vf.position.set(0, c * 0.4, L * 0.46); body.add(vf);
+      const pp = addProp(body, A.prop, 0, 0, -L * 0.52, 'cruise'); pp.rotation.x = Math.PI / 2;
     }
-    if (L.style === 'tilt') for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      const r = rotor(len * 0.17); r.position.set(sx * s * 0.42, len * 0.06, sz * len * 0.18); body.add(r); rotors.push(r); r.userData.tilt = 1;
+    if (A.t === 'tilt') { // eight rotors on two wing booms; the rotor pods tilt forward for cruise
+      const bx = half * 0.42;
+      for (const sd of [-1, 1]) {
+        body.add(rod(V(sd * bx, 0, -L * 0.45), V(sd * bx, 0, L * 0.45), A.prop * 0.05, mP));
+        for (const zz of [-L * 0.45, L * 0.45]) for (const ox of [-1, 1]) {
+          const piv = new THREE.Group(); piv.position.set(sd * bx + ox * A.prop * 0.55, 0, zz); body.add(piv); tilts.push(piv);
+          piv.add(rod(V(-ox * A.prop * 0.55, 0, 0), V(0, 0, 0), A.prop * 0.03, mP));
+          addProp(piv, A.prop, 0, A.prop * 0.12, 0, 'tilt');
+        }
+      }
+      const hs = box(span * 0.3, t, c * 0.5, mB); hs.position.set(0, c * 0.1, L * 0.5); body.add(hs);
     }
-    if (L.style === 'tail') for (const sx of [-1, 1]) { const r = rotor(len * 0.22); r.rotation.x = Math.PI / 2; r.position.set(sx * s * 0.25, len * 0.04, -len * 0.34); body.add(r); rotors.push(r); }
+    if (A.t === 'trinity') { // two tilting front rotors on the wing, one fixed rear rotor
+      for (const sd of [-1, 1]) { const piv = new THREE.Group(); piv.position.set(sd * half * 0.42, 0, -c * 0.1); body.add(piv); tilts.push(piv); piv.add(rod(V(0, 0, 0), V(0, 0, -c * 0.55), A.prop * 0.07, mP)); addProp(piv, A.prop, 0, A.prop * 0.1, -c * 0.55, 'tilt'); }
+      body.add(rod(V(0, 0, c * 0.3), V(0, 0, c * 1.05), A.prop * 0.06, mP)); addProp(body, A.prop * 0.9, 0, A.prop * 0.1, c * 1.05, 'vlift');
+    }
+    if (A.t === 'tail') { // tailsitter: props on the leading edge, fins double as legs
+      for (const sd of [-1, 1]) { const pp = addProp(body, A.prop, sd * half * 0.42, 0, -c * 0.55, 'tail'); pp.rotation.x = Math.PI / 2; const fin = box(t, c * 0.7, c * 0.9, mB); fin.position.set(sd * half * 0.42, 0, c * 0.4); body.add(fin); }
+    }
+    if (A.droid) { droid = new THREE.Group(); const db = box(0.32, 0.26, 0.4, mT); droid.add(db); droid.position.set(0, -L * 0.1, -L * 0.15); body.add(droid); droid.userData.home = droid.position.clone(); }
   }
+  const lightObjs = lights.map(([col, pos, kind]) => { const s = navLight(col, Math.max(0.12, span * 0.06)); s.position.copy(pos); s.userData.kind = kind; body.add(s); return s; });
+  body.traverse((o) => { if (o.isMesh && o.material !== mDisc) { o.castShadow = true; o.receiveShadow = true; } });
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
-  shadow.rotation.x = -Math.PI / 2; shadow.scale.setScalar(s * 1.3); scene.add(shadow);
-  root.userData = { att, rotors, cargo, shadow, look: L };
+  shadow.rotation.x = -Math.PI / 2; shadow.scale.setScalar(span * 1.3); scene.add(shadow);
+  let tether = null;
+  if (droid) { tether = new THREE.Line(new THREE.BufferGeometry().setFromPoints([V(0, 0, 0), V(0, -1, 0)]), new THREE.LineBasicMaterial({ color: 0x222222 })); tether.visible = false; body.add(tether); }
+  root.userData = { att, body, props, tilts, cargo, droid, tether, lights: lightObjs, shadow, look: { span, style: A.t === 'multi' ? 'multi' : A.t, len: A.len || span * 0.5, h0 } };
   return root;
+}
+
+/* height line from the aircraft to the ground below it */
+const dropLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)]), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 4, gapSize: 3, transparent: true, opacity: 0.55 }));
+dropLine.frustumCulled = false; scene.add(dropLine);
+function updDrop() {
+  const s = sim.s, gz = terrain.at(s.x, s.y); dropLine.visible = s.z - gz > 4 && camMode === 'chase'; if (!dropLine.visible) return;
+  const p = dropLine.geometry.attributes.position; p.setXYZ(0, s.x, s.z, -s.y); p.setXYZ(1, s.x, gz, -s.y); p.needsUpdate = true; dropLine.computeLineDistances();
 }
 
 /* route line and trail */
@@ -619,7 +803,7 @@ const orbit = { yaw: 0, pitch: 0, dist: 1, drag: null };
 let los = { dhi: true, fablab: true, n: 0, seen: 0 }, losT = 0, hudT = 0, trailT = 0, deb = false;
 const SPEEDS = [1, 4, 16, 64];
 $('speeds').innerHTML = SPEEDS.map((v) => `<button data-v="${v}" aria-pressed="false" title="Run ${v} times real time">${v}×</button>`).join('');
-const CAMS = [['chase', 'Chase'], ['pilot', 'Pilot'], ['top', 'Overhead']];
+const CAMS = [['chase', 'Chase'], ['pilot', 'Cockpit'], ['gimbal', 'Camera'], ['hub', 'From hub'], ['top', 'Overhead']];
 $('cams').innerHTML = CAMS.map(([k, t]) => `<button data-v="${k}" aria-pressed="false">${t}</button>`).join('');
 function setSpeed(v) { speed = v; store.set('speed', v); for (const b of $('speeds').children) b.setAttribute('aria-pressed', +b.dataset.v === v); }
 function setCam(v) { camMode = v; store.set('cam', v); orbit.yaw = 0; orbit.pitch = 0; for (const b of $('cams').children) b.setAttribute('aria-pressed', b.dataset.v === v); }
@@ -651,15 +835,17 @@ function fillSetup() {
   $('s-rt').value = last && rtById[last.route] ? last.route : 'dhi-phajoding';
   if (last) {
     (last.season === 'winter' ? $('s-win') : $('s-sum')).checked = true; (last.oneWay ? $('s-one') : $('s-rnd')).checked = true;
-    $('s-wind').value = String(last.wind ? last.wind.speed : 0); $('s-wdir').value = String(last.wind ? last.wind.from : 190);
+    const lw = last.wind || {}, mode = lw.mode || (lw.speed ? 'uniform' : 'valley');
+    $('s-wind').value = mode; $('s-wspd').value = String([0, 4, 8, 12, 16].reduce((a, b) => (Math.abs(b - (lw.speed || 0)) < Math.abs(a - (lw.speed || 0)) ? b : a), 0));
+    $('s-wdir').value = String([0, 45, 90, 135, 180, 225, 270, 315].reduce((a, b) => (Math.abs(b - (lw.from ?? 270)) < Math.abs(a - (lw.from ?? 270)) ? b : a), 270));
     $('s-ctl').value = last.manual ? 'man' : 'auto'; $('s-det').value = String(defDetail());
   } else $('s-det').value = String(defDetail());
-  updSetup(last ? last.payload : null);
+  updSetup(last ? last.payload : null); updWindFields();
 }
 function defDetail() { return matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 500 ? 2 : 1; }
 function readSetup() {
   return { aircraft: $('s-ac').value, route: $('s-rt').value, season: $('s-win').checked ? 'winter' : 'summer', oneWay: $('s-one').checked,
-    payload: +$('s-pay').value, wind: { speed: +$('s-wind').value, from: +$('s-wdir').value, gust: 0.25 }, manual: $('s-ctl').value === 'man', detail: +$('s-det').value };
+    payload: +$('s-pay').value, wind: { mode: $('s-wind').value, speed: $('s-wind').value === 'calm' ? 0 : +$('s-wspd').value, from: +$('s-wdir').value, gust: 0.25 }, manual: $('s-ctl').value === 'man', detail: +$('s-det').value };
 }
 function result(c) { const r = world.results[`${c.aircraft}:${c.route}:${c.season}`]; if (!r) return null; const o = {}; world.result_fields.forEach((f, i) => (o[f] = r[i])); return o; }
 const WHY = { thrust: 'thin air limits the lift', battery: 'battery limits it', spec: 'that is its rated maximum', altitude: 'no accessories allowed above 4,000 m',
@@ -690,6 +876,8 @@ function updSetup(keepPay) {
 }
 for (const id of ['s-ac', 's-rt', 's-sum', 's-win', 's-rnd', 's-one']) $(id).addEventListener('change', () => updSetup());
 for (const id of ['s-ctl']) $(id).addEventListener('change', () => updSetup(+$('s-pay').value));
+function updWindFields() { const m = $('s-wind').value; $('s-wspdl').textContent = m === 'uniform' ? 'Wind speed' : 'Wind above the ridges'; $('s-wspd').disabled = $('s-wdir').disabled = m === 'calm'; }
+$('s-wind').addEventListener('change', updWindFields);
 $('s-pay').addEventListener('input', () => { const a = acById[$('s-ac').value]; $('s-payv').textContent = fmt(+$('s-pay').value, a.max_payload_kg < 1 ? 2 : 1); });
 $('s-paybest').onclick = () => { $('s-pay').value = $('s-paybest').dataset.v; $('s-pay').dispatchEvent(new Event('input')); };
 $('s-pay0').onclick = () => { $('s-pay').value = 0; $('s-pay').dispatchEvent(new Event('input')); };
@@ -710,17 +898,14 @@ function start(c) {
   const r = sim.route, a = sim.ac;
   $('m-ac').textContent = a.name; $('m-rt').textContent = r.label + (c.oneWay ? ', one way' : ', there and back');
   $('sub').textContent = `${a.name} · ${r.label} · ${world.seasons[c.season].label}`;
-  const sk = SKY[c.season]; skyMat.uniforms.top.value.setHex(sk[1]); skyMat.uniforms.bot.value.setHex(sk[0]); scene.fog.color.setHex(sk[0]);
-  renderer.setClearColor(sk[0]);
-  const az = c.season === 'summer' ? 235 * DEG : 125 * DEG, el = c.season === 'summer' ? 52 * DEG : 22 * DEG;
-  sun.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).multiplyScalar(1000);
+  setSky(c.season); streak.age.fill(0);
   los = { dhi: true, fablab: true, n: 0, seen: 0 }; deb = false; orbit.dist = 1; orbit.yaw = 0; orbit.pitch = 0;
   paused = false; $('b-pause').textContent = 'Pause';
   setManual(c.manual, true);
   const iss = sim.plannedIssue();
   if (iss.length && !c.manual) { toast('Autopilot refused: ' + iss[0]); sim.finish('refused', 'The autopilot refused the route. ' + iss.join(' ')); }
   camSnap = true;
-  minimap.base = null;
+  minimap.base = null; minimap.wind = null;
 }
 
 /* ---------------- input ---------------- */
@@ -774,20 +959,31 @@ renderer.domElement.addEventListener('dblclick', () => { orbit.yaw = 0; orbit.pi
 
 /* ---------------- camera ---------------- */
 let camSnap = true;
-const camTarget = new THREE.Vector3(), tmp = new THREE.Vector3();
+const camTarget = new THREE.Vector3(), tmp = new THREE.Vector3(), shake = { x: 0, y: 0 };
 function updCamera(dt) {
-  const s = sim.s, L = model.userData.look, pos = P(s.x, s.y, s.z), hd = s.mode === 'fw' || s.mode === 'trans' || s.mode === 'transback' ? s.psi : s.yaw;
+  const s = sim.s, L = model.userData.look, pos = P(s.x, s.y, s.z), wing = s.mode === 'fw' || s.mode === 'trans' || s.mode === 'transback', hd = wing ? s.psi : s.yaw;
+  // a little shake from turbulence, felt in the views from the aircraft
+  const tb = s.landed ? 0 : Math.min(1.2, (sim.wm && sim.wm.turb) || 0) * 0.35 * DEG;
+  shake.x += (-(shake.x) * 6 + (Math.random() - 0.5) * 60 * tb) * dt; shake.y += (-(shake.y) * 6 + (Math.random() - 0.5) * 60 * tb) * dt;
+  camera.up.set(0, 1, 0);
   if (camMode === 'top') {
     camera.fov = 50; camera.up.set(0, 0, -1);
     camera.position.set(pos.x, pos.y + 700 * orbit.dist, pos.z + 0.01); camera.lookAt(pos);
-  } else if (camMode === 'pilot') {
-    camera.fov = 72; camera.up.set(0, 1, 0);
-    const f = new THREE.Vector3(Math.sin(hd), 0, -Math.cos(hd)), pitch = s.mode === 'fw' ? -s.gamma : 8 * DEG;
-    camera.position.copy(pos).addScaledVector(f, L.span * 0.7).y += L.span * 0.05;
-    tmp.copy(camera.position).add(new THREE.Vector3(Math.sin(hd + orbit.yaw) * Math.cos(pitch + orbit.pitch), -Math.sin(pitch + orbit.pitch), -Math.cos(hd + orbit.yaw) * Math.cos(pitch + orbit.pitch)));
+  } else if (camMode === 'pilot' || camMode === 'gimbal') {
+    const down = camMode === 'gimbal';
+    camera.fov = down ? 58 : 74;
+    const f = new THREE.Vector3(Math.sin(hd), 0, -Math.cos(hd));
+    const pitch = (down ? 55 * DEG : wing ? -s.gamma : 6 * DEG) + orbit.pitch + shake.y;
+    camera.position.copy(pos).addScaledVector(f, down ? 0 : L.span * 0.55); camera.position.y += down ? -L.span * 0.12 : L.span * 0.04;
+    tmp.copy(camera.position).add(new THREE.Vector3(Math.sin(hd + orbit.yaw + shake.x) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(hd + orbit.yaw + shake.x) * Math.cos(pitch)));
     camera.lookAt(tmp);
+    if (!down && wing) camera.rotateZ(-s.roll);   // on the wing the view banks with the aircraft; a multirotor's camera is stabilised
+  } else if (camMode === 'hub') {
+    const h = world.hubs[sim.route.hub], eye = P(h.x - 8, h.y - 8, h.antenna + 1.5), d = eye.distanceTo(pos);
+    camera.position.copy(eye); camera.lookAt(pos);
+    camera.fov = clamp(2 * Math.atan(L.span * 12 / Math.max(d, 1)) / DEG, 1.5, 60) / orbit.dist;
   } else {
-    camera.fov = 58; camera.up.set(0, 1, 0);
+    camera.fov = 58;
     const D = Math.max(7, L.span * 6) * orbit.dist, yaw = hd + Math.PI + orbit.yaw, el = 0.28 + orbit.pitch;
     tmp.set(pos.x + Math.sin(yaw) * Math.cos(el) * D, pos.y + Math.sin(el) * D, pos.z - Math.cos(yaw) * Math.cos(el) * D);
     const g = terrain.at(tmp.x, -tmp.z) + 2; if (tmp.y < g) tmp.y = g;
@@ -798,23 +994,62 @@ function updCamera(dt) {
   camera.updateProjectionMatrix();
 }
 
+/* instruments drawn over the views from the aircraft and from the hub */
+const hudc = $('hudc');
+function drawHud() {
+  const show = camMode === 'pilot' || camMode === 'gimbal' || camMode === 'hub', w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio, 2);
+  hudc.style.display = show ? 'block' : 'none'; if (!show || !sim) return;
+  if (hudc.width !== Math.round(w * dpr)) { hudc.width = Math.round(w * dpr); hudc.height = Math.round(h * dpr); }
+  const x = hudc.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, w, h);
+  const s = sim.s, cx = w / 2, cy = h / 2, ink = 'rgba(180,255,210,0.9)';
+  x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = 1.6; x.font = '600 14px "Red Hat Text", sans-serif'; x.textAlign = 'center';
+  if (camMode === 'hub') {
+    const h0 = world.hubs[sim.route.hub], d = Math.hypot(s.x - h0.x, s.y - h0.y, s.z - h0.antenna), seen = sim.route.hub === 'dhi' ? los.dhi : los.fablab;
+    x.fillText(`From the ${h0.name} roof · ${fmt(d / 1000, 2)} km away`, cx, 92);
+    if (!seen) { x.fillStyle = 'rgba(232,69,44,0.95)'; x.fillText('Out of sight from here: the ground is in the way', cx, 114); }
+    return;
+  }
+  const wing = s.mode === 'fw' || s.mode === 'trans' || s.mode === 'transback', hd = ((wing ? s.psi : s.yaw) / DEG + 360) % 360;
+  const pxDeg = h / camera.fov, pitchDeg = camMode === 'gimbal' ? 0 : (wing ? s.gamma / DEG : -6);
+  if (camMode === 'pilot') { // horizon and pitch ladder
+    x.save(); x.translate(cx, cy); x.rotate(wing ? -s.roll : 0); x.translate(0, pitchDeg * pxDeg);
+    x.beginPath(); x.moveTo(-w, 0); x.lineTo(-60, 0); x.moveTo(60, 0); x.lineTo(w, 0); x.stroke();
+    for (let p = -30; p <= 30; p += 10) if (p) { const y = -p * pxDeg; x.beginPath(); x.moveTo(-50, y); x.lineTo(50, y); x.stroke(); x.fillText(String(p), 70, y + 5); }
+    x.restore();
+  }
+  x.beginPath(); x.moveTo(cx - 18, cy); x.lineTo(cx - 6, cy); x.moveTo(cx + 6, cy); x.lineTo(cx + 18, cy); x.moveTo(cx, cy - 6); x.lineTo(cx, cy - 14); x.stroke();
+  for (let d = -40; d <= 40; d += 5) { const v = Math.round((hd + d) / 5) * 5, off = ((v - hd + 540) % 360) - 180, px = cx + off * 6; if (Math.abs(off) > 40) continue;
+    x.beginPath(); x.moveTo(px, 78); x.lineTo(px, v % 15 === 0 ? 66 : 72); x.stroke(); if (v % 15 === 0) x.fillText(({ 0: 'N', 90: 'E', 180: 'S', 270: 'W' })[(v + 360) % 360] || String((v + 360) % 360), px, 60); }
+  x.textAlign = 'left'; x.fillText(`${fmt(Math.hypot(s.vx, s.vy) * 3.6)} km/h`, cx - 260, cy + 5); x.textAlign = 'right';
+  x.fillText(`${fmt(s.z)} m`, cx + 260, cy - 6); x.fillText(`${fmt(Math.max(0, s.agl || 0))} m up`, cx + 260, cy + 14);
+  x.textAlign = 'center'; x.fillText(camMode === 'gimbal' ? 'Camera looking down' : (wing ? 'Nose camera' : 'Stabilised camera'), cx, h - 160);
+}
+
 /* ---------------- aircraft pose ---------------- */
 function updModel(dt) {
-  const s = sim.s, u = model.userData, L = u.look;
-  model.position.copy(P(s.x, s.y, s.z + (L.style === 'multi' ? L.span * 0.17 : L.len * 0.12)));
-  const hd = s.mode === 'fw' || s.mode === 'trans' || s.mode === 'transback' ? s.psi : s.yaw;
+  const s = sim.s, u = model.userData, L = u.look, wingMode = s.mode === 'fw' || s.mode === 'trans' || s.mode === 'transback';
+  model.position.copy(P(s.x, s.y, s.z + L.h0));
+  const hd = wingMode ? s.psi : s.yaw;
   u.att.rotation.set(-s.pitch, -hd, -s.roll);
-  if (L.style === 'tail') { const w = s.mode === 'fw' ? 1 : s.mode === 'trans' || s.mode === 'transback' ? clamp(s.Ve / (sim.p.Vs * 1.1), 0, 1) : 0; u.att.rotation.x += (1 - w) * Math.PI / 2; }
-  const on = !s.landed && !s.done, spin = on ? 60 : 0;
-  for (const r of u.rotors) {
-    const lift = r.userData.lift && s.mode === 'fw';
-    if (r.userData.blade) r.userData.blade.rotation.y += (lift ? 0 : spin) * dt;
-    r.children[0].visible = on && !lift;
-    if (r.userData.tilt) r.rotation.x = s.mode === 'fw' ? -Math.PI / 2 : s.mode === 'trans' || s.mode === 'transback' ? -Math.PI / 2 * clamp(s.Ve / (sim.p.Vs * 1.1), 0, 1) : 0;
+  const w = s.mode === 'fw' ? 1 : s.mode === 'trans' || s.mode === 'transback' ? clamp(s.Ve / (sim.p.Vs * 1.1), 0, 1) : 0;   // how wing-borne it is
+  if (L.style === 'tail') { u.att.rotation.x += (1 - w) * Math.PI / 2; model.position.y += (1 - w) * L.span * 0.25; }
+  for (const t of u.tilts) t.rotation.x = -w * Math.PI / 2;
+  const on = !s.landed && !s.done;
+  for (const p of u.props) {
+    const k = p.userData.kind, run = on && !(k === 'vlift' && s.mode === 'fw') && !(k === 'cruise' && s.mode === 'hover' && L.style !== 'plane');
+    p.userData.spin.rotation.y += (run ? 70 : 0) * dt; p.userData.disc.visible = run;
   }
+  const blink = (performance.now() % 1000) < 90;
+  for (const l of u.lights) l.visible = l.userData.kind === 'strobe' ? blink && on : true;
   if (u.cargo) u.cargo.visible = s.payload > 0;
+  if (u.droid) { // Zipline-style delivery: the droid goes down on a tether while the aircraft hovers
+    const lowering = s.phase === 'dwell' && !sim.back && s.mode === 'hover', T = s.phaseT, hold = sim.p.hoverDest || 90;
+    const f = lowering ? clamp(Math.min(T / (hold * 0.35), (hold - T) / (hold * 0.35)), 0, 1) : 0, drop = f * Math.max(0, s.agl - L.h0 - 0.5);
+    u.droid.position.copy(u.droid.userData.home); u.droid.position.y -= drop;
+    u.tether.visible = drop > 0.2; if (u.tether.visible) { const p = u.tether.geometry.attributes.position; p.setXYZ(0, u.droid.userData.home.x, u.droid.userData.home.y, u.droid.userData.home.z); p.setXYZ(1, u.droid.position.x, u.droid.position.y, u.droid.position.z); p.needsUpdate = true; }
+  }
   const gz = terrain.at(s.x, s.y), agl = s.z - gz;
-  u.shadow.position.copy(P(s.x, s.y, gz + 0.15)); u.shadow.material.opacity = clamp(1 - agl / 120, 0, 0.6);
+  u.shadow.position.copy(P(s.x, s.y, gz + 0.15)); u.shadow.material.opacity = sunShadows ? 0 : clamp(1 - agl / 120, 0, 0.6);
 }
 let lastDelivered = false;
 function updDrops(dt, sdt) {
@@ -855,7 +1090,8 @@ function updHud() {
   $('m-t').textContent = mmss(s.t);
   $('m-r1').innerHTML = los.dhi ? '<span class="ok">In sight</span>' : '<span class="bad">Blocked</span>';
   $('m-r2').innerHTML = los.fablab ? '<span class="ok">In sight</span>' : '<span class="bad">Blocked</span>';
-  const w = cfg.wind; $('m-w').textContent = w.speed ? fmt(w.speed) + ' m/s from ' + dirName(w.from) : 'Calm';
+  { const wm = sim.wm || { x: 0, y: 0, z: 0 }, sp = Math.hypot(wm.x, wm.y), from = (Math.atan2(-wm.x, -wm.y) / DEG + 360) % 360;
+    $('m-w').textContent = sp < 0.3 ? 'Calm' : `${fmt(sp, 1)} m/s from ${dirName(from)}` + (Math.abs(wm.z || 0) > 0.3 ? (wm.z > 0 ? ' · rising ' : ' · sinking ') + fmt(Math.abs(wm.z), 1) : '') + (wm.turb > 0.6 ? ' · gusty' : ''); }
   $('ev').innerHTML = s.events.slice(-7).reverse().map((e) => `<li><span>${mmss(e.t)}</span>${e.text.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</li>`).join('');
   const W = s.warnings.slice(0, 3).map(([k, t]) => `<div class="${['empty', 'lift', 'stall', 'terrain', 'da', 'ceiling'].includes(k) ? 'r' : ''}">${t}</div>`);
   if (!los.dhi && !los.fablab && !s.landed) W.push('<div>Out of radio sight of both antennas</div>');
@@ -902,6 +1138,12 @@ function drawMini() {
   const r = sim.route; x.strokeStyle = '#4fc1c6'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(X(r.x0), Y(r.y0)); x.lineTo(X(r.x1), Y(r.y1)); x.stroke();
   for (const hb of Object.values(world.hubs)) { x.fillStyle = '#4fc1c6'; x.beginPath(); x.arc(X(hb.x), Y(hb.y), 4, 0, 7); x.fill(); }
   for (const d of Object.values(world.dests)) { x.fillStyle = d.id === r.dest ? '#f7e463' : 'rgba(247,228,99,.55)'; x.fillRect(X(d.x) - 3, Y(d.y) - 3, 6, 6); }
+  if (sim.windCfg || sim.windMean.x || sim.windMean.y) { // wind 120 m above the ground, every 1.5 km
+    if (!minimap.wind) { minimap.wind = []; const g2 = world.grid; for (let wx = g2.x0 + 750; wx < g2.x0 + W; wx += 1500) for (let wy = g2.y0 - 750; wy > g2.y0 - Hh; wy -= 1500) { const v = windHere(wx, wy, terrain.dsm(wx, wy) + 120); minimap.wind.push([wx, wy, v[0], v[1]]); } }
+    x.strokeStyle = 'rgba(255,255,255,0.75)'; x.lineWidth = 1.2;
+    for (const [wx, wy, ux, uy] of minimap.wind) { const sp = Math.hypot(ux, uy); if (sp < 0.5) continue; const l = Math.min(14, 2 + sp * 1.4), ax = X(wx), ay = Y(wy), bx = ax + ux / sp * l, by = ay - uy / sp * l;
+      x.beginPath(); x.moveTo(ax, ay); x.lineTo(bx, by); x.lineTo(bx - (ux / sp * 3 - uy / sp * 2.2), by + (uy / sp * 3 + ux / sp * 2.2)); x.moveTo(bx, by); x.lineTo(bx - (ux / sp * 3 + uy / sp * 2.2), by + (uy / sp * 3 - ux / sp * 2.2)); x.stroke(); }
+  }
   x.strokeStyle = '#f7e463'; x.lineWidth = 2; x.beginPath(); sim.log.forEach((q, i) => (i ? x.lineTo(X(q[1]), Y(q[2])) : x.moveTo(X(q[1]), Y(q[2])))); x.stroke();
   const hd = s.mode === 'fw' || s.mode === 'trans' || s.mode === 'transback' ? s.psi : s.yaw;
   x.save(); x.translate(X(s.x), Y(s.y)); x.rotate(hd); x.fillStyle = '#fff'; x.strokeStyle = '#0b1433'; x.lineWidth = 2;
@@ -923,6 +1165,12 @@ function updLabels() {
 }
 
 /* ---------------- debrief ---------------- */
+function windWords(w) {
+  const mode = w.mode || (w.speed ? 'uniform' : 'calm');
+  if (mode === 'calm') return ' with no wind';
+  if (mode === 'uniform') return ` in ${fmt(w.speed)} m/s wind from ${dirName(w.from)}`;
+  return ' in the season\'s valley and slope winds' + (w.speed ? ` with ${fmt(w.speed)} m/s from ${dirName(w.from)} above the ridges` : '');
+}
 function debrief() {
   deb = true; const s = sim.s, d = s.done, left = Math.max(0, 1 - s.used), a = sim.ac, r = sim.route;
   const dist = sim.log.reduce((acc, q, i) => (i ? acc + Math.hypot(q[1] - sim.log[i - 1][1], q[2] - sim.log[i - 1][2]) : 0), 0);
@@ -943,7 +1191,7 @@ function debrief() {
   $('deb-s').innerHTML = stats.map(([v, t]) => `<div><b>${v}</b><span>${t}</span></div>`).join('');
   const res = result(cfg); let cmp = '';
   if (res) {
-    if (!cfg.oneWay && res.feasible) cmp = `The route matrix: up to ${fmt(res.max_payload_kg, 2)} kg there and back, using ${res.battery_used_pct}% at that weight (${res.battery_used_empty_pct}% empty), with no wind. You carried ${fmt(cfg.payload, 2)} kg${cfg.wind.speed ? ' in ' + fmt(cfg.wind.speed) + ' m/s wind' : ''}.`;
+    if (!cfg.oneWay && res.feasible) cmp = `The route matrix: up to ${fmt(res.max_payload_kg, 2)} kg there and back, using ${res.battery_used_pct}% at that weight (${res.battery_used_empty_pct}% empty), with no wind. You carried ${fmt(cfg.payload, 2)} kg${windWords(cfg.wind)}.`;
     else if (!cfg.oneWay) cmp = `The route matrix says this aircraft can't fly this route there and back: ${WHY[res.limit === 'battery' ? 'battery_fail' : res.limit] || res.limit}.`;
     else cmp = res.one_way_payload_kg === null ? "The route matrix says it can't make this trip one way." : `The route matrix: up to ${fmt(res.one_way_payload_kg, 2)} kg one way.`;
   }
@@ -982,8 +1230,8 @@ function frame(now) {
   }
   trailT += sdt; if (trailT > 1 || (trailN === 0)) { trailT = 0; pushTrail(sim.s); }
   updModel(rdt); updDrops(rdt, sdt); updCamera(rdt); updLabels();
-  if (tMat) tMat.uniforms.camPos.value.copy(camera.position);
-  if (shaderFail && terrainGroup && !terrainGroup.userData.basic) { const b = new THREE.MeshBasicMaterial({ map: groundTex, side: THREE.DoubleSide }); terrainGroup.traverse((o) => { if (o.isMesh) o.material = b; }); terrainGroup.userData.basic = true; tMat = null; }
+  if (tMat) tMat.userData.camPos.value.copy(camera.position);
+  updSun(P(sim.s.x, sim.s.y, terrain.at(sim.s.x, sim.s.y))); updStreaks(sdt); updSocks(); updDrop(); drawHud();
   updTrees(now); if (city) updCity();
   hudT += rdt; if (hudT > 0.1) { hudT = 0; updHud(); drawProfile(); drawMini(); }
   renderer.render(scene, camera);

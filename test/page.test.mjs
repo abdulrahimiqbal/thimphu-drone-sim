@@ -16,7 +16,7 @@ w.fetch = async (u) => new Response(fs.readFileSync(path.join(dir, String(u).rep
 w.createImageBitmap = async () => ({ width: 4096, height: 2731, close() {} });
 Object.assign(w, { DecompressionStream, Response, Blob, TextDecoder, devicePixelRatio: 1 });
 w.Element.prototype.setPointerCapture = () => {};
-const THREE = { ...THREE0, WebGLRenderer: class { constructor() { this.domElement = w.document.createElement('canvas'); this.capabilities = { getMaxAnisotropy: () => 8 }; this.calls = 0; this.debug = {}; } setPixelRatio() {} setSize() {} render() { this.calls++; } setClearColor() {} } };
+const THREE = { ...THREE0, WebGLRenderer: class { constructor() { this.domElement = w.document.createElement('canvas'); this.capabilities = { getMaxAnisotropy: () => 8 }; this.calls = 0; this.debug = {}; this.shadowMap = {}; } setPixelRatio() {} setSize() {} render() { this.calls++; } setClearColor() {} } };
 w.__THREE = THREE;
 const origErr = console.error; w.console.error = (...a) => errors.push('console: ' + a.map(String).join(' '));
 w.eval(fs.readFileSync(path.join(dir, 'core.js'), 'utf8'));
