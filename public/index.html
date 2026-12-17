@@ -53,6 +53,7 @@ button{cursor:pointer}
   <div class="seg" role="group" aria-label="Control"><button id="b-auto" aria-pressed="true" title="Autopilot (M)">Autopilot</button><button id="b-man" aria-pressed="false" title="Fly it yourself (M)">Manual</button></div>
   <div class="seg" role="group" aria-label="Time speed" id="speeds"></div>
   <div class="seg" role="group" aria-label="Camera" id="cams"></div>
+  <button class="btn" id="b-snd" aria-pressed="false" title="Rotor sound">Sound</button>
   <button class="btn" id="b-pause" title="Pause (P)">Pause</button>
   <button class="btn" id="b-mission">Mission</button>
 </header>
@@ -105,8 +106,8 @@ button{cursor:pointer}
     <dt>To destination</dt><dd id="m-dd">—</dd>
     <dt>To home</dt><dd id="m-dh">—</dd>
     <dt>Flight time</dt><dd id="m-t">—</dd>
-    <dt>Radio, DHI</dt><dd id="m-r1">—</dd>
-    <dt>Radio, FabLab</dt><dd id="m-r2">—</dd>
+    <dt>Link, DHI</dt><dd id="m-r1">—</dd>
+    <dt>Link, FabLab</dt><dd id="m-r2">—</dd>
     <dt>Wind</dt><dd id="m-w">—</dd>
   </dl>
   <ul id="ev" aria-live="polite"></ul>
@@ -116,6 +117,7 @@ button{cursor:pointer}
 #warn{position:fixed;left:50%;top:86px;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none;max-width:min(480px,calc(100vw - 560px))}
 #warn div{background:var(--yellow);color:#2a2400;font-weight:700;padding:6px 14px;border-radius:8px;text-align:center}
 #warn div.r{background:var(--red);color:#fff}
+#warn div.rule{background:rgba(9,17,44,.85);color:var(--yellow);border:1px solid var(--yellow);font-weight:600}
 #bot{position:fixed;left:12px;right:270px;bottom:12px;display:flex;gap:12px;align-items:stretch}
 #prof{flex:1;height:118px;padding:8px 10px}
 #prof canvas{width:100%;height:100%;display:block}
@@ -164,10 +166,14 @@ input[type=range]{width:100%;accent-color:var(--cyan);min-height:32px}
 #deb .stats div{background:#0b1433;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 #deb .stats b{display:block;font-family:"Red Hat Display",sans-serif;font-size:24px;font-weight:800}
 #deb .stats span{font-size:13px;color:var(--muted)}
+#deb-rules h3,#deb-fleet summary{font-family:"Red Hat Display",sans-serif;font-size:16px;margin:0 0 6px}
+#deb-rules ul{margin:0;padding-left:18px;font-size:14px}#deb-rules li{margin:3px 0}
+#deb-fleet summary{cursor:pointer;min-height:32px;display:flex;align-items:center}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0 10px}
 </style>
 <dialog id="setup" aria-labelledby="setup-h">
   <form class="dlg" id="setup-f" method="dialog">
-    <div><h2 id="setup-h">Plan a flight</h2><p class="small" style="margin:6px 0 0">Real terrain and imagery: lift and battery use change with the thin air, second by second. Contains modified Copernicus Sentinel data (25 October 2026) and the Copernicus DEM GLO-30. Aircraft shapes follow each type's configuration and approximate size; they are not replicas. Buildings, roads and rivers: Overture Maps, © OpenStreetMap contributors (ODbL), with Microsoft and Google footprints; building heights are estimated from footprint size.</p></div>
+    <div><h2 id="setup-h">Plan a flight</h2><p class="small" style="margin:6px 0 0">Real terrain and imagery: lift and battery use change with the thin air, second by second. Contains modified Copernicus Sentinel data (25 October 2026) and the Copernicus DEM GLO-30. Aircraft shapes follow each type's configuration and approximate size; they are not replicas. Buildings, roads and rivers: Overture Maps, © OpenStreetMap contributors (ODbL), with Microsoft and Google footprints; building heights are estimated from footprint size. Power lines are joined up from mapped towers and poles, so some spans are guesses.</p></div>
     <div class="grid2">
       <label class="f">Aircraft<select id="s-ac"></select></label>
       <label class="f">Route<select id="s-rt"></select></label>
@@ -188,9 +194,13 @@ input[type=range]{width:100%;accent-color:var(--cyan);min-height:32px}
       <label class="f">Wind<select id="s-wind"><option value="valley">Valley and slope winds for the season</option><option value="calm">Calm</option><option value="uniform">One wind everywhere</option></select></label>
       <label class="f"><span id="s-wspdl">Wind above the ridges</span><select id="s-wspd"><option value="0">None</option><option value="4">4 m/s</option><option value="8">8 m/s</option><option value="12">12 m/s</option><option value="16">16 m/s</option></select></label>
       <label class="f">From<select id="s-wdir"><option value="180">South</option><option value="225">South-west</option><option value="270">West</option><option value="315">North-west</option><option value="0">North</option><option value="45">North-east</option><option value="90">East</option><option value="135">South-east</option></select></label>
+      <label class="f">Weather<select id="s-wx"><option value="cumulus">Fair-weather cumulus</option><option value="clear">Clear</option><option value="monsoon">Monsoon low cloud, base 3,150 m</option></select></label>
+      <label class="f">Radio link from the hub<select id="s-radio"><option value="r24">2.4 GHz control and video, 1 W</option><option value="r900">900 MHz telemetry, 1 W</option></select></label>
       <label class="f">Control<select id="s-ctl"><option value="auto">Autopilot flies the route</option><option value="man">I fly it</option></select></label>
       <label class="f">Terrain detail<select id="s-det"><option value="1">High, 30 m</option><option value="2">Lighter, 60 m</option></select></label>
     </div>
+    <div class="radios"><label><input type="checkbox" id="s-rules">Fly to the drone rules: stay under 90 m above the ground</label></div>
+    <div id="s-rulenote" class="note warn" hidden></div>
     <div class="acts"><button type="button" class="btn" id="s-close">Close</button><button type="submit" class="btn pri" id="s-fly">Fly</button></div>
   </form>
 </dialog>
@@ -201,6 +211,11 @@ input[type=range]{width:100%;accent-color:var(--cyan);min-height:32px}
     <div class="stats" id="deb-s"></div>
     <div id="deb-cmp" class="note"></div>
     <div id="deb-w" class="small"></div>
+    <div id="deb-rules"></div>
+    <details id="deb-fleet"><summary>Fleet operations: flights a day, batteries and cost per delivery</summary>
+      <div class="grid3" id="fl-in"></div>
+      <div id="fl-out" class="note"></div>
+    </details>
     <div class="acts"><button type="button" class="btn" id="d-copy">Copy flight log</button><button type="button" class="btn" id="d-plan">Change mission</button><button type="button" class="btn pri" id="d-again">Fly again</button></div>
   </div>
 </dialog>
@@ -318,16 +333,18 @@ let skyMat;
     vertexShader: 'varying vec3 vp; void main(){ vp = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: `uniform vec3 top; uniform vec3 bot; uniform vec3 sunDir; varying vec3 vp;
       void main(){ float t = clamp(vp.y * 2.2 + 0.05, 0.0, 1.0); vec3 c = mix(bot, top, pow(t, 0.8));
-        float d = max(dot(normalize(vp), sunDir), 0.0); c += vec3(1.0, 0.92, 0.8) * (pow(d, 900.0) * 3.0 + pow(d, 12.0) * 0.22);
+        float d = max(dot(normalize(vp), sunDir), 0.0); c += vec3(1.0, 0.92, 0.8) * (pow(d, 900.0) * 3.0 + pow(d, 12.0) * 0.22) * clamp((top.b - top.r) * 3.0, 0.0, 1.0);
         gl_FragColor = vec4(c, 1.0); }` });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(80000, 32, 16), skyMat); sky.renderOrder = -1; sky.frustumCulled = false;
   scene.add(sky); scene.userData.sky = sky;
 }
-function setSky(season) {
-  const k = SKY[season]; skyMat.uniforms.top.value.setHex(k.top); skyMat.uniforms.bot.value.setHex(k.bot); scene.fog.color.setHex(k.bot); renderer.setClearColor(k.bot);
-  hemi.intensity = k.hemi; sun.intensity = k.sun; sun.color.setHex(k.sunCol);
+function setSky(season, wx) {
+  weather = WX[wx] ? wx : 'cumulus';
+  const k = SKY[season], over = weather === 'monsoon';
+  skyMat.uniforms.top.value.setHex(over ? 0x8f99a5 : k.top); skyMat.uniforms.bot.value.setHex(over ? 0xc3c8ce : k.bot); scene.fog.color.copy(skyMat.uniforms.bot.value); renderer.setClearColor(skyMat.uniforms.bot.value);
+  hemi.intensity = over ? 2.6 : k.hemi; sun.intensity = over ? 0.45 : k.sun; sun.color.setHex(k.sunCol);
   const az = k.az * DEG, el = k.el * DEG; sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
-  buildClouds(k.clouds);
+  buildClouds(Math.round(k.clouds * WX[weather].clouds)); buildDeck(); updEnv();
 }
 function updSun(focus) { // the shadow box follows the patch of ground under the aircraft
   sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(sunDir, 2500);
@@ -448,23 +465,27 @@ function polyArea(pts) { let a = 0; for (let i = 0; i < pts.length; i++) { const
 function buildCity() {
   for (const ch of [...cityGroup.children]) { cityGroup.remove(ch); ch.geometry.dispose(); }
   const TILE = 2000, tiles = new Map(), get = (x, y) => { const k = Math.floor(x / TILE) + ',' + Math.floor(y / TILE); let t = tiles.get(k); if (!t) { t = { w: { p: [], n: [], c: [], u: [] }, r: { p: [], n: [], c: [] }, cx: (Math.floor(x / TILE) + 0.5) * TILE, cy: (Math.floor(y / TILE) + 0.5) * TILE }; tiles.set(k, t); } return t; };
-  const B = city.buildings, roofC = new THREE.Color(), wall = new THREE.Color(), band = new THREE.Color(0x6e3622), hsl = {};
+  const B = city.buildings, roofC = new THREE.Color(), wall = new THREE.Color(), band = new THREE.Color(0x6e3622), kemar = new THREE.Color(0x8e2c1d), gold = new THREE.Color(0xc8992f), hsl = {};
+  const chortens = []; religiousSites = [];
   const tri = (T, a, b, c, col) => { const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]; let nx = ab[1] * ac[2] - ab[2] * ac[1], ny = ab[2] * ac[0] - ab[0] * ac[2], nz = ab[0] * ac[1] - ab[1] * ac[0]; const l = Math.hypot(nx, ny, nz) || 1; if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
     for (const v of [a, b, c]) { T.p.push(...v); T.n.push(nx / l, ny / l, nz / l); T.c.push(col.r, col.g, col.b); } };
   for (let k = 0; k < B.base.length; k++) {
     const pts = ring(B, k), base = B.base[k] / 10, top = base + B.height[k] / 10;
     let cx = 0, cy = 0; for (const [x, y] of pts) { cx += x; cy += y; } cx /= pts.length; cy /= pts.length;
-    const t = get(cx, cy), v = 0.9 + 0.1 * hash2(k, 7), tint = hash2(k, 3);
+    const st = B.style ? B.style[k] : 0;
+    if (st === 2) { chortens.push([cx, cy, base, top, Math.sqrt(polyArea(pts))]); religiousSites.push([cx, cy, 2]); continue; }
+    if (st === 1) religiousSites.push([cx, cy, 3]);
+    const t = get(cx, cy), v = 0.9 + 0.1 * hash2(k, 7), tint = st === 1 ? 1 : hash2(k, 3), bandC = st === 1 ? kemar : band, bandH = st === 1 ? 1.5 : 0.8;
     wall.setRGB(v, v * (tint < 0.15 ? 0.93 : 0.985), v * (tint < 0.15 ? 0.8 : 0.95), THREE.SRGBColorSpace);   // mostly white, a few ochre
-    roofC.setHex(B.color[k], THREE.SRGBColorSpace); roofC.getHSL(hsl); roofC.setHSL(hsl.h, Math.min(1, hsl.s * 1.6 + 0.1), clamp(hsl.l * 1.05, 0.22, 0.55));
+    roofC.setHex(B.color[k], THREE.SRGBColorSpace); roofC.getHSL(hsl); roofC.setHSL(hsl.h, Math.min(1, hsl.s * 1.6 + 0.1), clamp(hsl.l * 1.05, 0.22, 0.55)); if (st === 1) roofC.copy(gold);
     let per = 0;
     for (let i = 0; i < pts.length; i++) { // walls, with the facade texture laid out by bays and storeys
       const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length], dx = x2 - x1, dy = y2 - y1, l = Math.hypot(dx, dy) || 1, nx = dy / l, nz = dx / l;
-      const u0 = per / 3, u1 = (per + l) / 3, v1 = (top - base - 0.8) / 3.2; per += l;
-      const q = [[x1, base, -y1, u0, 0], [x2, base, -y2, u1, 0], [x2, top - 0.8, -y2, u1, v1], [x1, base, -y1, u0, 0], [x2, top - 0.8, -y2, u1, v1], [x1, top - 0.8, -y1, u0, v1]];
+      const u0 = per / 3, u1 = (per + l) / 3, v1 = (top - base - bandH) / 3.2; per += l;
+      const q = [[x1, base, -y1, u0, 0], [x2, base, -y2, u1, 0], [x2, top - bandH, -y2, u1, v1], [x1, base, -y1, u0, 0], [x2, top - bandH, -y2, u1, v1], [x1, top - bandH, -y1, u0, v1]];
       for (const [a, b, c, uu, vv] of q) { t.w.p.push(a, b, c); t.w.n.push(nx, 0, nz); t.w.c.push(wall.r, wall.g, wall.b); t.w.u.push(uu, vv); }
-      const qb = [[x1, top - 0.8, -y1], [x2, top - 0.8, -y2], [x2, top, -y2], [x1, top - 0.8, -y1], [x2, top, -y2], [x1, top, -y1]];   // painted cornice band
-      for (const [a, b, c] of qb) { t.r.p.push(a + nx * 0.05, b, c + nz * 0.05); t.r.n.push(nx, 0, nz); t.r.c.push(band.r, band.g, band.b); }
+      const qb = [[x1, top - bandH, -y1], [x2, top - bandH, -y2], [x2, top, -y2], [x1, top - bandH, -y1], [x2, top, -y2], [x1, top, -y1]];   // painted cornice band; red ochre on temples
+      for (const [a, b, c] of qb) { t.r.p.push(a + nx * 0.05, b, c + nz * 0.05); t.r.n.push(nx, 0, nz); t.r.c.push(bandC.r, bandC.g, bandC.b); }
     }
     const o = obb(pts), lu = o.u1 - o.u0, lv = o.v1 - o.v0, area = polyArea(pts);
     if (area >= 20 && area / (lu * lv) > 0.78 && Math.min(lu, lv) < 32) { // pitched hip roof over the footprint's rectangle, with eaves
@@ -487,32 +508,44 @@ function buildCity() {
     g.addGroup(0, n, 0); g.addGroup(n, t.r.p.length / 3, 1); g.computeBoundingSphere();
     const m = new THREE.Mesh(g, [mW, mR]); m.castShadow = true; m.receiveShadow = true; m.userData.tile = [t.cx, t.cy]; cityGroup.add(m);
   }
+  // chortens: whitewashed stepped base, dome and gilded spire
+  for (const [x, y, base, top, w] of chortens) {
+    const h = top - base, g = new THREE.Group(), white = new THREE.MeshLambertMaterial({ color: 0xf4f1ea }), gl = new THREE.MeshStandardMaterial({ color: 0xd4a73a, metalness: 0.8, roughness: 0.3 });
+    const b1 = box(w * 0.9, h * 0.22, w * 0.9, white); b1.position.y = h * 0.11; const b2 = box(w * 0.7, h * 0.14, w * 0.7, white); b2.position.y = h * 0.29;
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(w * 0.33, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), white); dome.position.y = h * 0.36; dome.scale.y = 1.15;
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(w * 0.1, h * 0.38, 10), gl); sp.position.y = h * 0.36 + w * 0.38 + h * 0.19;
+    g.add(b1, b2, dome, sp); g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); g.position.set(x, base, -y); cityGroup.add(g);
+  }
   // roads and rivers as ribbons draped on the terrain mesh; lakes as flat surfaces
-  const ribbons = (L, colorOf, lift) => {
-    const p = [], c = [], cc = new THREE.Color();
+  const ribbons = (L, colorOf, lift, water) => {
+    const p = [], c = [], uvs = [], cc = new THREE.Color();
     for (let k = 0; k < L.width.length; k++) {
       const raw = ring(L, k), w = L.width[k] / 2, pts = [];
       for (let i = 0; i < raw.length - 1; i++) { const [x1, y1] = raw[i], [x2, y2] = raw[i + 1], n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 9)); for (let j = 0; j < n; j++) pts.push([x1 + (x2 - x1) * j / n, y1 + (y2 - y1) * j / n]); }
       pts.push(raw[raw.length - 1]); if (pts.length < 2) continue;
       cc.setHex(colorOf(L.kind[k]), THREE.SRGBColorSpace);
       const side = pts.map((q, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [-dy / l * w, dx / l * w]; });
+      let run = 0;
       for (let i = 0; i < pts.length - 1; i++) {
         const v = (j, s) => { const x = pts[j][0] + s * side[j][0], y = pts[j][1] + s * side[j][1]; return [x, meshH(x, y) + lift, -y]; };
-        const A = v(i, 1), B2 = v(i, -1), C2 = v(i + 1, 1), D = v(i + 1, -1);
-        for (const q of [A, B2, C2, B2, D, C2]) { p.push(...q); c.push(cc.r, cc.g, cc.b); }
+        const A = v(i, 1), B2 = v(i, -1), C2 = v(i + 1, 1), D = v(i + 1, -1), seg = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+        const ua = run / 12, ub = (run + seg) / 12; run += seg;
+        for (const [q, uu, vv] of [[A, ua, 0], [B2, ua, 1], [C2, ub, 0], [B2, ua, 1], [D, ub, 1], [C2, ub, 0]]) { p.push(...q); c.push(cc.r, cc.g, cc.b); uvs.push(uu, vv * w / 6); }
       }
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.computeVertexNormals(); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, water ? waterMat : new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
     m.receiveShadow = true; m.userData.flat = true; cityGroup.add(m);
   };
   ribbons(city.roads, (kind) => (kind ? 0x9c8a6c : 0x4f5257), 0.45);
-  ribbons(city.rivers, () => 0x4a7385, 0.35);
+  ribbons(city.rivers, () => 0x4a7385, 0.35, true);
   { const p = [], L = city.lakes;
-    for (let k = 0; k < L.z.length; k++) { const pts = ring(L, k), z = L.z[k] / 10, tr = THREE.ShapeUtils.triangulateShape(pts.map(([x, y]) => new THREE.Vector2(x, y)), []); for (const f of tr) for (const i of [f[0], f[2], f[1]]) p.push(pts[i][0], z, -pts[i][1]); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); g.computeBoundingSphere();
-    cityGroup.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x3f6a80, roughness: 0.15, metalness: 0.1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }))); }
+    const uvs = [];
+    for (let k = 0; k < L.z.length; k++) { const pts = ring(L, k), z = L.z[k] / 10, tr = THREE.ShapeUtils.triangulateShape(pts.map(([x, y]) => new THREE.Vector2(x, y)), []); for (const f of tr) for (const i of [f[0], f[2], f[1]]) { p.push(pts[i][0], z, -pts[i][1]); uvs.push(pts[i][0] / 12, pts[i][1] / 12); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.computeVertexNormals(); g.computeBoundingSphere();
+    cityGroup.add(new THREE.Mesh(g, waterMat)); }
 }
+let religiousSites = [];
 function updCity() { // draw buildings only within 9 km of the camera
   const cx = camera.position.x, cy = -camera.position.z;
   for (const m of cityGroup.children) if (m.userData.tile) m.visible = Math.hypot(m.userData.tile[0] - cx, m.userData.tile[1] - cy) < 9000;
@@ -536,6 +569,196 @@ function updStreaks(sdt) {
     a[i * 6] = x; a[i * 6 + 1] = z; a[i * 6 + 2] = -y; a[i * 6 + 3] = x - wx * 0.5; a[i * 6 + 4] = z - wz * 0.5; a[i * 6 + 5] = -(y - wy * 0.5);
   }
   streak.seg.geometry.attributes.position.needsUpdate = true;
+}
+
+/* ---------------- weather, reflections, water ---------------- */
+const WX = {
+  clear: { label: 'Clear', clouds: 0.35, deck: null, fog: [8000, 70000] },
+  cumulus: { label: 'Fair-weather cumulus', clouds: 1, deck: null, fog: [5000, 55000] },
+  monsoon: { label: 'Monsoon low cloud', clouds: 0.5, deck: { base: 3150, top: 3800 }, fog: [900, 14000] },
+};
+let weather = 'cumulus', envRT = null;
+let pmrem = null;
+function updEnv() { // sky reflections for metal, glass and water
+  const es = new THREE.Scene(); es.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), skyMat));
+  try { pmrem = pmrem || new THREE.PMREMGenerator(renderer); if (envRT) envRT.dispose(); envRT = pmrem.fromScene(es, 0.02); scene.environment = envRT.texture; } catch (e) { console.warn('sky reflections off', e.message); }
+}
+const deckGroup = new THREE.Group(); scene.add(deckGroup);
+const deckTex = (() => { // soft, tileable cloud cover
+  const N = 256, d = new Uint8Array(N * N * 4), r = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const vn = (x, y, f) => { const X = x * f / N, Y = y * f / N, i = Math.floor(X), j = Math.floor(Y), fx = X - i, fy = Y - j, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = (a) => ((a % f) + f) % f;
+    return (r(w(i), w(j)) * (1 - u) + r(w(i + 1), w(j)) * u) * (1 - v) + (r(w(i), w(j + 1)) * (1 - u) + r(w(i + 1), w(j + 1)) * u) * v; };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const k = (y * N + x) * 4, n = 0.5 * vn(x, y, 4) + 0.3 * vn(x, y, 8) + 0.2 * vn(x, y, 16); d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = 255 * clamp((n - 0.32) * 2.6, 0, 1); }
+  const t = new THREE.DataTexture(d, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(9, 9); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+})();
+function buildDeck() {
+  for (const c of [...deckGroup.children]) deckGroup.remove(c);
+  const dk = WX[weather].deck; if (!dk) return;
+  for (let i = 0; i < 5; i++) { // layers from a grey base to a bright top
+    const f = i / 4, m = new THREE.Mesh(new THREE.PlaneGeometry(90000, 90000), new THREE.MeshLambertMaterial({ map: deckTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, color: new THREE.Color().setScalar(0.62 + 0.38 * f), opacity: 0.85 }));
+    m.rotation.x = -Math.PI / 2; m.position.y = dk.base + (dk.top - dk.base) * f; m.material.map = deckTex.clone(); m.material.map.offset.set(i * 0.37, i * 0.21); m.material.map.needsUpdate = true; deckGroup.add(m);
+  }
+}
+function inCloud() { const dk = WX[weather].deck; return dk && camera.position.y > dk.base - 5 && camera.position.y < dk.top; }
+function updFog() { // inside the cloud deck the world turns white
+  const k = WX[weather];
+  if (inCloud()) { scene.fog.near = 0; scene.fog.far = 70; scene.fog.color.setHex(0xd8dce1); }
+  else { scene.fog.near = k.fog[0]; scene.fog.far = k.fog[1]; scene.fog.color.copy(skyMat.uniforms.bot.value); }
+}
+const rippleTex = (() => { // normal map of small waves for rivers and lakes
+  const N = 128, hgt = new Float32Array(N * N), d = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) hgt[y * N + x] = Math.sin(x / N * 2 * Math.PI * 5 + Math.sin(y / N * 2 * Math.PI * 3) * 1.5) * 0.5 + Math.sin(y / N * 2 * Math.PI * 7 + x / N * 2 * Math.PI * 2) * 0.35 + Math.sin((x + y) / N * 2 * Math.PI * 11) * 0.15;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const dx = hgt[y * N + (x + 1) % N] - hgt[y * N + (x + N - 1) % N], dy = hgt[((y + 1) % N) * N + x] - hgt[((y + N - 1) % N) * N + x], l = Math.hypot(dx, dy, 1), k = (y * N + x) * 4; d[k] = 128 - dx / l * 127; d[k + 1] = 128 - dy / l * 127; d[k + 2] = 255 / l; d[k + 3] = 255; }
+  const t = new THREE.DataTexture(d, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+})();
+const waterMat = new THREE.MeshStandardMaterial({ color: 0x3a6474, roughness: 0.1, metalness: 0.05, normalMap: rippleTex, normalScale: new THREE.Vector2(0.4, 0.4), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+
+/* ---------------- power lines ---------------- */
+const powerGroup = new THREE.Group(); scene.add(powerGroup);
+function rodGeo(a, b, r) { const d = new THREE.Vector3().subVectors(b, a), g = new THREE.CylinderGeometry(r, r, d.length(), 5); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize())); const m = a.clone().addScaledVector(d, 0.5); g.translate(m.x, m.y, m.z); return g; }
+function buildPower() {
+  for (const c of [...powerGroup.children]) { powerGroup.remove(c); c.geometry.dispose(); }
+  const PW = city.power; if (!PW) return;
+  const pts = [];
+  for (let k = 0; k < PW.spans.length; k += 6) { // each span drawn with its sag
+    const x1 = PW.spans[k] / 10, y1 = PW.spans[k + 1] / 10, z1 = PW.spans[k + 2] / 10, x2 = PW.spans[k + 3] / 10, y2 = PW.spans[k + 4] / 10, z2 = PW.spans[k + 5] / 10, sag = 0.02 * Math.hypot(x2 - x1, y2 - y1);
+    for (const off of [-1.6, 1.6]) { const ox = -(y2 - y1), oy = x2 - x1, ol = Math.hypot(ox, oy) || 1;
+      for (let i = 0; i < 10; i++) for (const t of [i / 10, (i + 1) / 10]) pts.push(x1 + (x2 - x1) * t + ox / ol * off, z1 + (z2 - z1) * t - 4 * sag * t * (1 - t), -(y1 + (y2 - y1) * t + oy / ol * off)); }
+  }
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  powerGroup.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x2a2d31, transparent: true, opacity: 0.85 })));
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const towerG = mergeGeo([[rodGeo(V(-0.2, 0, -0.2), V(-0.04, 1, -0.04), 0.012), [1, 1, 1]], [rodGeo(V(0.2, 0, -0.2), V(0.04, 1, -0.04), 0.012), [1, 1, 1]], [rodGeo(V(-0.2, 0, 0.2), V(-0.04, 1, 0.04), 0.012), [1, 1, 1]], [rodGeo(V(0.2, 0, 0.2), V(0.04, 1, 0.04), 0.012), [1, 1, 1]],
+    [new THREE.BoxGeometry(0.75, 0.02, 0.04).translate(0, 0.86, 0), [1, 1, 1]], [new THREE.BoxGeometry(0.55, 0.02, 0.04).translate(0, 0.72, 0), [1, 1, 1]],
+    [rodGeo(V(-0.17, 0.12, 0), V(0.15, 0.45, 0), 0.006), [1, 1, 1]], [rodGeo(V(0.17, 0.12, 0), V(-0.15, 0.45, 0), 0.006), [1, 1, 1]]]);
+  const poleG = mergeGeo([[new THREE.CylinderGeometry(0.012, 0.02, 1, 6).translate(0, 0.5, 0), [1, 1, 1]], [new THREE.BoxGeometry(0.16, 0.01, 0.015).translate(0, 0.95, 0), [1, 1, 1]]]);
+  const kinds = [[], []]; for (let k = 0; k < PW.towers.length; k += 5) kinds[PW.towers[k + 4]].push(k);
+  [[towerG, 0x8d939a], [poleG, 0x7a6a58]].forEach(([g, col], kind) => {
+    const list = kinds[kind]; if (!list.length) return;
+    const im = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: col, vertexColors: true }), list.length), M = new THREE.Matrix4();
+    list.forEach((k, i) => { const h = PW.towers[k + 3] / 10; M.makeScale(h, h, h); M.setPosition(PW.towers[k] / 10, PW.towers[k + 2] / 10, -PW.towers[k + 1] / 10); im.setMatrixAt(i, M); });
+    im.castShadow = true; powerGroup.add(im);
+  });
+}
+
+/* ---------------- rules on the map: Paro airport's zone and the pilot's line of sight ---------------- */
+const ruleGroup = new THREE.Group(); scene.add(ruleGroup);
+function buildRuleMarks() {
+  for (const c of [...ruleGroup.children]) { ruleGroup.remove(c); c.geometry.dispose(); }
+  const ap = world.dests.paro, R = C.RULES.airportR, h = world.hubs[sim.route.hub];
+  const z = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 900, 72, 1, true), new THREE.MeshBasicMaterial({ color: 0xe8452c, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false }));
+  z.position.copy(P(ap.x, ap.y, ap.ground + 450)); ruleGroup.add(z);
+  const ring = []; for (let i = 0; i <= 96; i++) { const t = i / 96 * 2 * Math.PI, x = h.x + C.RULES.vlos * Math.cos(t), y = h.y + C.RULES.vlos * Math.sin(t); ring.push(P(x, y, terrain.at(x, y) + 2)); }
+  ruleGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ring), new THREE.LineDashedMaterial({ color: 0x4fc1c6, dashSize: 12, gapSize: 8 }))); ruleGroup.children[1].computeLineDistances();
+}
+
+/* ---------------- dust kicked up by rotors near the ground ---------------- */
+const DUST = 140, dust = { p: new Float32Array(DUST * 3), v: new Float32Array(DUST * 3), life: new Float32Array(DUST), pts: null };
+{ const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DUST * 3), 3));
+  const tex = circleTex((x) => { const gr = x.createRadialGradient(64, 64, 2, 64, 64, 62); gr.addColorStop(0, 'rgba(255,255,255,0.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); });
+  dust.pts = new THREE.Points(g, new THREE.PointsMaterial({ map: tex, color: 0xb59c78, size: 2.2, transparent: true, opacity: 0.55, depthWrite: false })); dust.pts.frustumCulled = false; scene.add(dust.pts); }
+function updDust(dt) {
+  const s = sim.s, span = model.userData.look.span, a = dust.pts.geometry.attributes.position.array;
+  const blowing = !s.landed && !s.done && s.mode !== 'fw' && sim.p.hover && s.agl < span * 2.5 + 2 && (s.thrustUse || 0) > 0.2;
+  dust.pts.material.size = Math.max(0.8, span * 1.4);
+  for (let i = 0; i < DUST; i++) {
+    if (dust.life[i] <= 0 && blowing && Math.random() < dt * 25) {
+      const t = Math.random() * 2 * Math.PI, r = span * (0.3 + Math.random() * 0.5), gx = s.x + Math.cos(t) * r, gy = s.y + Math.sin(t) * r;
+      dust.p.set([gx, gy, terrain.at(gx, gy) + 0.2], i * 3); const sp = 3 + Math.random() * 4; dust.v.set([Math.cos(t) * sp, Math.sin(t) * sp, 0.4 + Math.random()], i * 3); dust.life[i] = 1.5 + Math.random() * 1.5;
+    }
+    if (dust.life[i] > 0) { dust.life[i] -= dt; for (let k = 0; k < 3; k++) { dust.p[i * 3 + k] += dust.v[i * 3 + k] * dt; dust.v[i * 3 + k] *= 1 - dt * 0.8; } }
+    const on = dust.life[i] > 0; a[i * 3] = on ? dust.p[i * 3] : 0; a[i * 3 + 1] = on ? dust.p[i * 3 + 2] : -1e5; a[i * 3 + 2] = on ? -dust.p[i * 3 + 1] : 0;
+  }
+  dust.pts.geometry.attributes.position.needsUpdate = true;
+}
+
+/* ---------------- prayer flags at passes, ridges and temples ---------------- */
+const flagGroup = new THREE.Group(); scene.add(flagGroup);
+let flagMesh = null, flagBase = [], flagTick = 0;
+function buildFlags(sites) {
+  for (const c of [...flagGroup.children]) flagGroup.remove(c);
+  const cols = [0x2f63c4, 0xf2f2f2, 0xc8302a, 0x2f8a4a, 0xe8c23a].map((h) => new THREE.Color(h)), inst = [], poles = [];
+  sites.forEach(([sx, sy, n], si) => {
+    for (let k = 0; k < n; k++) { // strings of flags between two poles, sagging
+      const a = hash2(si, k) * 2 * Math.PI, r = 15 + hash2(k, si) * 80, len = 22 + hash2(si + k, 3) * 20, b = a + 1.2 + hash2(si, k + 9);
+      const x1 = sx + Math.cos(a) * r, y1 = sy + Math.sin(a) * r, x2 = x1 + Math.cos(b) * len, y2 = y1 + Math.sin(b) * len, z1 = meshH(x1, y1) + 6, z2 = meshH(x2, y2) + 6;
+      poles.push([x1, y1, z1], [x2, y2, z2]);
+      const nf = Math.floor(len / 0.9);
+      for (let f = 0; f < nf; f++) { const t = (f + 0.5) / nf; inst.push([x1 + (x2 - x1) * t, z1 + (z2 - z1) * t - 4 * 1.2 * t * (1 - t), -(y1 + (y2 - y1) * t), Math.atan2(-(y2 - y1), x2 - x1), cols[f % 5]]); }
+    }
+    for (let k = 0; k < Math.ceil(n * 1.5); k++) { // tall white flags in a cluster
+      const a = hash2(si * 7, k) * 2 * Math.PI, r = 20 + hash2(k, si * 3) * 60, x = sx + Math.cos(a) * r, y = sy + Math.sin(a) * r, z = meshH(x, y);
+      poles.push([x, y, z + 7.5]); for (let f = 0; f < 4; f++) inst.push([x + 0.35, z + 4.6 + f * 0.75, -y, hash2(k, f) * 6, cols[1], 1]);
+    }
+  });
+  const g = new THREE.PlaneGeometry(0.42, 0.55); g.translate(0, -0.28, 0);
+  flagMesh = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), inst.length); flagBase = inst;
+  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  inst.forEach(([x, y, z, rot, col, tall], i) => { e.set(0, rot, 0); q.setFromEuler(e); M.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(tall ? 1.3 : 1, tall ? 1.4 : 1, 1)); flagMesh.setMatrixAt(i, M); flagMesh.setColorAt(i, col); });
+  flagGroup.add(flagMesh);
+  const pg = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.06, 1, 5).translate(0, -0.5, 0), new THREE.MeshLambertMaterial({ color: 0x8a7452 }), poles.length), PM = new THREE.Matrix4();
+  poles.forEach(([x, y, z], i) => { PM.makeScale(1, Math.max(1, z - meshH(x, y)), 1); PM.setPosition(x, z, -y); pg.setMatrixAt(i, PM); }); flagGroup.add(pg);
+}
+function updFlags(now) { // flutter in the wind
+  if (!flagMesh || !sim || (flagTick++ % 3)) return;
+  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(), t = now / 1000;
+  const cx = camera.position.x, cz = camera.position.z;
+  flagBase.forEach(([x, y, z, rot, , tall], i) => { if (Math.abs(x - cx) > 1500 || Math.abs(z - cz) > 1500) return; e.set(Math.sin(t * 6 + i) * 0.35, rot + Math.sin(t * 3.1 + i * 0.7) * 0.25, 0); q.setFromEuler(e); M.compose(v.set(x, y, z), q, sc.set(tall ? 1.3 : 1, tall ? 1.4 : 1, 1)); flagMesh.setMatrixAt(i, M); });
+  flagMesh.instanceMatrix.needsUpdate = true;
+}
+
+/* ---------------- traffic on the main roads (driving on the left) ---------------- */
+let cars = null, carMesh = null, roadLines = null;
+function initTraffic() {
+  const R = city.roads; roadLines = [];
+  for (let k = 0; k < R.width.length; k++) if (R.kind[k] === 0 && R.width[k] >= 6) { const pts = ring(R, k); let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (len > 60) roadLines.push({ pts, w: R.width[k], len }); }
+  const body = new THREE.BoxGeometry(1.75, 0.75, 4.2).translate(0, 0.55, 0), cab = new THREE.BoxGeometry(1.55, 0.6, 2.2).translate(0, 1.2, -0.2);
+  carMesh = new THREE.InstancedMesh(mergeGeo([[body, [1, 1, 1]], [cab, [0.75, 0.8, 0.85]]]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.4 }), 160);
+  carMesh.castShadow = true; carMesh.frustumCulled = false; scene.add(carMesh);
+  const pal = [0xf4f4f4, 0xb9bcc0, 0x2a2c30, 0xa8231d, 0x2b4f8c, 0x6b6e72], c = new THREE.Color();
+  cars = Array.from({ length: 160 }, (_, i) => { carMesh.setColorAt(i, c.setHex(pal[i % pal.length])); return { line: null }; });
+}
+function updTraffic(dt) {
+  if (!carMesh || !sim) return;
+  const cx = camera.position.x, cy = -camera.position.z, near = roadLines.filter((r) => Math.hypot(r.pts[0][0] - cx, r.pts[0][1] - cy) < 3000);
+  carMesh.visible = near.length > 0 && camera.position.y - meshH(cx, cy) < 2500; if (!carMesh.visible) return;
+  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  cars.forEach((car, i) => {
+    if (!car.line || car.d > car.line.len || car.d < 0 || Math.hypot(car.x - cx, car.y - cy) > 3200) { car.line = near[(Math.random() * near.length) | 0]; car.dir = Math.random() < 0.5 ? 1 : -1; car.d = Math.random() * car.line.len; car.v = 7 + Math.random() * 6; }
+    car.d += car.dir * car.v * Math.min(dt, 1);
+    let d = car.dir > 0 ? car.d : car.line.len - car.d, k = 1, p = car.line.pts; if (car.dir < 0) p = p.slice().reverse();
+    while (k < p.length - 1 && d > Math.hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1])) { d -= Math.hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1]); k++; }
+    const [x1, y1] = p[k - 1], [x2, y2] = p[k], sl = Math.hypot(x2 - x1, y2 - y1) || 1, t = Math.min(1, d / sl), ux = (x2 - x1) / sl, uy = (y2 - y1) / sl, off = car.line.w * 0.25;
+    car.x = x1 + ux * d - uy * off; car.y = y1 + uy * d + ux * off;   // left-hand lane
+    q.setFromAxisAngle(up, Math.atan2(-ux, uy)); M.compose(v.set(car.x, meshH(car.x, car.y) + 0.15, -car.y), q, one); carMesh.setMatrixAt(i, M);
+  });
+  carMesh.instanceMatrix.needsUpdate = true;
+}
+
+/* ---------------- rotor and propeller sound (off until switched on) ---------------- */
+const snd = { ctx: null, on: false };
+function soundToggle() {
+  try {
+    if (!snd.ctx) {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)(), buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), ch = buf.getChannelData(0);
+      for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+      const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.4;
+      const osc = ctx.createOscillator(); osc.type = 'sawtooth'; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+      const gN = ctx.createGain(), gO = ctx.createGain(), master = ctx.createGain(); gN.gain.value = 0.9; gO.gain.value = 0.08; master.gain.value = 0;
+      noise.connect(bp).connect(gN).connect(master); osc.connect(lp).connect(gO).connect(master); master.connect(ctx.destination); noise.start(); osc.start();
+      Object.assign(snd, { ctx, bp, osc, master });
+    }
+    snd.on = !snd.on; if (snd.on) snd.ctx.resume(); $('b-snd').setAttribute('aria-pressed', snd.on); $('b-snd').textContent = snd.on ? 'Sound on' : 'Sound';
+  } catch (e) { toast("Sound isn't available here"); }
+}
+function updSound() {
+  if (!snd.on || !snd.ctx) return;
+  const s = sim.s, A = AC3D[sim.ac.id] || {}, wing = s.mode === 'fw', d = A.t === 'multi' ? A.prop : wing ? (A.pusher || A.prop) : A.prop || 0.5;
+  const running = !s.landed && !s.done, load = Math.sqrt(Math.max(0.05, s.thrustUse || 0.4) / 0.6);
+  const bpf = running ? 2 * 5600 * Math.pow(0.5 / Math.max(d, 0.15), 0.7) / 60 * load : 0;
+  const dist = camera.position.distanceTo(P(s.x, s.y, s.z)), vol = running ? clamp(6 / Math.max(dist, 3), 0, 1) * clamp(0.25 + 0.75 * (model.userData.look.span / 3), 0.2, 1) : 0;
+  const t = snd.ctx.currentTime; snd.bp.frequency.setTargetAtTime(Math.max(40, bpf * 2), t, 0.1); snd.osc.frequency.setTargetAtTime(Math.max(20, bpf), t, 0.1); snd.master.gain.setTargetAtTime(vol * 0.5, t, 0.15);
 }
 
 /* forest: conifers and broadleaf trees near the aircraft wherever the satellite picture shows forest */
@@ -800,6 +1023,7 @@ function pushTrail(s) {
 /* ---------------- state ---------------- */
 let sim = null, cfg = null, paused = false, manual = false, speed = store.get('speed', 4), camMode = store.get('cam', 'chase');
 const orbit = { yaw: 0, pitch: 0, dist: 1, drag: null };
+let radio = null, link = { dhi: 99, fablab: 99, n: 0, good: 0, lost: 0 };
 let los = { dhi: true, fablab: true, n: 0, seen: 0 }, losT = 0, hudT = 0, trailT = 0, deb = false;
 const SPEEDS = [1, 4, 16, 64];
 $('speeds').innerHTML = SPEEDS.map((v) => `<button data-v="${v}" aria-pressed="false" title="Run ${v} times real time">${v}×</button>`).join('');
@@ -818,6 +1042,7 @@ $('speeds').addEventListener('click', (e) => { const b = e.target.closest('butto
 $('cams').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setCam(b.dataset.v); });
 $('b-auto').onclick = () => setManual(false); $('b-man').onclick = () => setManual(true);
 $('b-pause').onclick = () => togglePause();
+$('b-snd').onclick = () => soundToggle();
 function togglePause() { paused = !paused; $('b-pause').textContent = paused ? 'Resume' : 'Pause'; }
 $('b-mission').onclick = () => openSetup();
 
@@ -839,13 +1064,27 @@ function fillSetup() {
     $('s-wind').value = mode; $('s-wspd').value = String([0, 4, 8, 12, 16].reduce((a, b) => (Math.abs(b - (lw.speed || 0)) < Math.abs(a - (lw.speed || 0)) ? b : a), 0));
     $('s-wdir').value = String([0, 45, 90, 135, 180, 225, 270, 315].reduce((a, b) => (Math.abs(b - (lw.from ?? 270)) < Math.abs(a - (lw.from ?? 270)) ? b : a), 270));
     $('s-ctl').value = last.manual ? 'man' : 'auto'; $('s-det').value = String(defDetail());
+    if (last.weather && WX[last.weather]) $('s-wx').value = last.weather; if (last.radio) $('s-radio').value = last.radio; $('s-rules').checked = !!last.rulesCap;
   } else $('s-det').value = String(defDetail());
   updSetup(last ? last.payload : null); updWindFields();
+}
+const RADIOS = { r24: { name: '2.4 GHz link', mhz: 2440, eirp: 30, rxGain: 2, sens: -95, fade: 10 }, r900: { name: '900 MHz telemetry', mhz: 915, eirp: 30, rxGain: 2, sens: -110, fade: 10 } };
+function ruleNote() { // what this flight asks of the drone rules, before take-off
+  const c = readSetup(), a = acById[c.aircraft], r = rtById[c.route], R = C.RULES, out = [];
+  const tow = a.empty_kg + c.payload; if (tow > R.maxKg) out.push(`${fmt(tow, 1)} kg at take-off is over the ${R.maxKg} kg the current rules cover`);
+  let maxAgl = 0, apHit = false; const ap = world.dests.paro, L = r.prof[r.prof.length - 1][0];
+  for (const [km, z] of r.prof) { const f = km / L, x = r.x0 + (r.x1 - r.x0) * f, y = r.y0 + (r.y1 - r.y0) * f; maxAgl = Math.max(maxAgl, z - terrain.at(x, y)); if (Math.hypot(x - ap.x, y - ap.y) < R.airportR) apHit = true; }
+  if (!c.rulesCap && maxAgl > R.maxAgl) out.push(`the planned path goes up to ${fmt(maxAgl)} m above the ground (limit ${R.maxAgl} m)`);
+  if (r.km * 1000 > R.vlos) out.push(`it flies ${fmt(r.km, 1)} km from the pilot, beyond line of sight (taken as ${R.vlos} m)`);
+  if (apHit) out.push("it enters the 3-mile zone around Paro airport");
+  if (c.weather === 'monsoon') out.push('cloud can hide the aircraft from the pilot');
+  const el = $('s-rulenote'); el.hidden = !out.length;
+  el.textContent = out.length ? 'Under the published drone rules this flight needs special approval: ' + out.join('; ') + '.' : '';
 }
 function defDetail() { return matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 500 ? 2 : 1; }
 function readSetup() {
   return { aircraft: $('s-ac').value, route: $('s-rt').value, season: $('s-win').checked ? 'winter' : 'summer', oneWay: $('s-one').checked,
-    payload: +$('s-pay').value, wind: { mode: $('s-wind').value, speed: $('s-wind').value === 'calm' ? 0 : +$('s-wspd').value, from: +$('s-wdir').value, gust: 0.25 }, manual: $('s-ctl').value === 'man', detail: +$('s-det').value };
+    payload: +$('s-pay').value, wind: { mode: $('s-wind').value, speed: $('s-wind').value === 'calm' ? 0 : +$('s-wspd').value, from: +$('s-wdir').value, gust: 0.25 }, manual: $('s-ctl').value === 'man', detail: +$('s-det').value, weather: $('s-wx').value, radio: $('s-radio').value, rulesCap: $('s-rules').checked };
 }
 function result(c) { const r = world.results[`${c.aircraft}:${c.route}:${c.season}`]; if (!r) return null; const o = {}; world.result_fields.forEach((f, i) => (o[f] = r[i])); return o; }
 const WHY = { thrust: 'thin air limits the lift', battery: 'battery limits it', spec: 'that is its rated maximum', altitude: 'no accessories allowed above 4,000 m',
@@ -871,10 +1110,12 @@ function updSetup(keepPay) {
     else pred.textContent = `The route matrix says it can carry up to ${fmt(res.one_way_payload_kg, 2)} kg one way ${season}, landing with 25% left. It needs a charger or battery swap there.`;
   } else if (res.feasible) pred.textContent = `The route matrix says it can carry up to ${fmt(res.max_payload_kg, 2)} kg there and back ${season} (${WHY[res.limit] || res.limit}), using ${res.battery_used_pct}% of the battery in about ${fmt(res.flight_min || 0)} minutes.`;
   else { pred.className = 'note bad'; pred.textContent = `The route matrix says it can't fly this there and back ${season}: ${WHY[res.limit === 'battery' ? 'battery_fail' : res.limit] || res.limit}. Fly it to see where it fails.`; }
+  setTimeout(ruleNote, 0);
   const issues = new C.Sim(world, terrain, { ...c, payload: +pay.value }).plannedIssue();
   if (issues.length && !c.manual) { pred.className = 'note warn'; pred.textContent += ' The autopilot will refuse: ' + issues.join(' '); }
 }
 for (const id of ['s-ac', 's-rt', 's-sum', 's-win', 's-rnd', 's-one']) $(id).addEventListener('change', () => updSetup());
+for (const id of ['s-rules', 's-pay']) $(id).addEventListener('change', () => ruleNote());
 for (const id of ['s-ctl']) $(id).addEventListener('change', () => updSetup(+$('s-pay').value));
 function updWindFields() { const m = $('s-wind').value; $('s-wspdl').textContent = m === 'uniform' ? 'Wind speed' : 'Wind above the ridges'; $('s-wspd').disabled = $('s-wdir').disabled = m === 'calm'; }
 $('s-wind').addEventListener('change', updWindFields);
@@ -889,7 +1130,7 @@ $('setup').addEventListener('close', () => { if (sim && !sim.s.done) { paused = 
 /* ---------------- start a flight ---------------- */
 function start(c) {
   cfg = c; store.set('cfg', c);
-  sim = new C.Sim(world, terrain, { ...c, seed: (Math.random() * 1e9) | 0 });
+  sim = new C.Sim(world, terrain, { ...c, cloud: (WX[c.weather] || WX.cumulus).deck, seed: (Math.random() * 1e9) | 0 });
   const st0 = terrainStride; buildTerrain(c.detail); if (city && (st0 !== terrainStride || !cityGroup.children.length)) buildCity();
   if (model) { scene.remove(model); scene.remove(model.userData.shadow); }
   model = buildModel(c.aircraft); scene.add(model);
@@ -898,7 +1139,11 @@ function start(c) {
   const r = sim.route, a = sim.ac;
   $('m-ac').textContent = a.name; $('m-rt').textContent = r.label + (c.oneWay ? ', one way' : ', there and back');
   $('sub').textContent = `${a.name} · ${r.label} · ${world.seasons[c.season].label}`;
-  setSky(c.season); streak.age.fill(0);
+  setSky(c.season, c.weather); streak.age.fill(0);
+  if (city && !powerGroup.children.length) buildPower();
+  if (city && !flagGroup.children.length) buildFlags([...['dochula', 'sangaygang', 'phajoding', 'tango'].map((k) => [world.dests[k].x, world.dests[k].y, k === 'dochula' ? 16 : 8]), ...religiousSites.filter((_, i) => i % 2 === 0).map(([x, y, n]) => [x, y, n])]);
+  if (city && !carMesh) initTraffic();
+  buildRuleMarks(); radio = RADIOS[c.radio] || RADIOS.r24; link = { dhi: 99, fablab: 99, n: 0, good: 0, lost: 0 };
   los = { dhi: true, fablab: true, n: 0, seen: 0 }; deb = false; orbit.dist = 1; orbit.yaw = 0; orbit.pitch = 0;
   paused = false; $('b-pause').textContent = 'Pause';
   setManual(c.manual, true);
@@ -1088,13 +1333,17 @@ function updHud() {
   const dd = Math.hypot(r.x1 - s.x, r.y1 - s.y), dh = Math.hypot(r.x0 - s.x, r.y0 - s.y);
   $('m-dd').textContent = s.delivered || sim.back ? 'Done' : fmt(dd / 1000, 1) + ' km'; $('m-dh').textContent = fmt(dh / 1000, 1) + ' km';
   $('m-t').textContent = mmss(s.t);
-  $('m-r1').innerHTML = los.dhi ? '<span class="ok">In sight</span>' : '<span class="bad">Blocked</span>';
-  $('m-r2').innerHTML = los.fablab ? '<span class="ok">In sight</span>' : '<span class="bad">Blocked</span>';
+  const lk = (m) => (m >= 20 ? `<span class="ok">Strong, ${fmt(m)} dB</span>` : m >= 10 ? `<span class="ok">Good, ${fmt(m)} dB</span>` : m >= 0 ? `<span class="warn">Weak, ${fmt(m)} dB</span>` : `<span class="bad">Lost, ${fmt(m)} dB</span>`);
+  $('m-r1').innerHTML = lk(link.dhi); $('m-r2').innerHTML = lk(link.fablab);
   { const wm = sim.wm || { x: 0, y: 0, z: 0 }, sp = Math.hypot(wm.x, wm.y), from = (Math.atan2(-wm.x, -wm.y) / DEG + 360) % 360;
     $('m-w').textContent = sp < 0.3 ? 'Calm' : `${fmt(sp, 1)} m/s from ${dirName(from)}` + (Math.abs(wm.z || 0) > 0.3 ? (wm.z > 0 ? ' · rising ' : ' · sinking ') + fmt(Math.abs(wm.z), 1) : '') + (wm.turb > 0.6 ? ' · gusty' : ''); }
   $('ev').innerHTML = s.events.slice(-7).reverse().map((e) => `<li><span>${mmss(e.t)}</span>${e.text.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</li>`).join('');
   const W = s.warnings.slice(0, 3).map(([k, t]) => `<div class="${['empty', 'lift', 'stall', 'terrain', 'da', 'ceiling'].includes(k) ? 'r' : ''}">${t}</div>`);
-  if (!los.dhi && !los.fablab && !s.landed) W.push('<div>Out of radio sight of both antennas</div>');
+  if (Math.max(link.dhi, link.fablab) < 0 && !s.landed) W.push('<div class="r">Radio link lost to both hubs</div>');
+  if (!s.landed && !s.done) { const R = C.RULES, h = world.hubs[sim.route.hub], d = Math.hypot(s.x - h.x, s.y - h.y), rl = sim.rl || {};
+    const rw = []; if ((s.agl || 0) > R.maxAgl) rw.push(`${fmt(s.agl)} m above ground: over the ${R.maxAgl} m rule`); if (s.inCloud) rw.push('In cloud: the pilot cannot see it');
+    else if (d > R.vlos || rl.los === false) rw.push("Out of the pilot's line of sight"); if (Math.hypot(s.x - world.dests.paro.x, s.y - world.dests.paro.y) < R.airportR) rw.push("Inside Paro airport's 3-mile zone");
+    if (rw.length) W.push(`<div class="rule">${rw.join(' · ')}</div>`); }
   if (paused && !$('setup').open) W.unshift('<div>Paused</div>');
   $('warn').innerHTML = W.join('');
 }
@@ -1136,6 +1385,8 @@ function drawMini() {
   x.lineWidth = 1; x.strokeStyle = 'rgba(255,255,255,.35)';
   for (const r of world.routes) { x.beginPath(); x.moveTo(X(r.x0), Y(r.y0)); x.lineTo(X(r.x1), Y(r.y1)); x.stroke(); }
   const r = sim.route; x.strokeStyle = '#4fc1c6'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(X(r.x0), Y(r.y0)); x.lineTo(X(r.x1), Y(r.y1)); x.stroke();
+  { const ap = world.dests.paro, h = world.hubs[sim.route.hub]; x.fillStyle = 'rgba(232,69,44,0.18)'; x.strokeStyle = 'rgba(232,69,44,0.8)'; x.lineWidth = 1; x.beginPath(); x.arc(X(ap.x), Y(ap.y), C.RULES.airportR * sc, 0, 7); x.fill(); x.stroke();
+    x.setLineDash([3, 3]); x.strokeStyle = '#4fc1c6'; x.beginPath(); x.arc(X(h.x), Y(h.y), C.RULES.vlos * sc, 0, 7); x.stroke(); x.setLineDash([]); }
   for (const hb of Object.values(world.hubs)) { x.fillStyle = '#4fc1c6'; x.beginPath(); x.arc(X(hb.x), Y(hb.y), 4, 0, 7); x.fill(); }
   for (const d of Object.values(world.dests)) { x.fillStyle = d.id === r.dest ? '#f7e463' : 'rgba(247,228,99,.55)'; x.fillRect(X(d.x) - 3, Y(d.y) - 3, 6, 6); }
   if (sim.windCfg || sim.windMean.x || sim.windMean.y) { // wind 120 m above the ground, every 1.5 km
@@ -1187,7 +1438,7 @@ function debrief() {
   $('deb-h').textContent = head; $('deb-p').textContent = txt;
   const stats = [[mmss(s.t), 'flight time'], [fmt(dist / 1000, 1) + ' km', 'flown'], [fmt(100 * Math.min(1, s.used)) + '%', 'battery used'],
     [fmt(s.maxZ) + ' m', 'highest point'], [fmt(100 * s.minSig) + '%', 'thinnest air, of sea level'],
-    [los.n ? fmt(100 * los.seen / los.n) + '%' : '—', 'of the time in radio sight']];
+    [link.n ? fmt(100 * link.good / link.n) + '%' : '—', `of the time with a good ${radio.name} (10 dB spare or more)`]];
   $('deb-s').innerHTML = stats.map(([v, t]) => `<div><b>${v}</b><span>${t}</span></div>`).join('');
   const res = result(cfg); let cmp = '';
   if (res) {
@@ -1198,7 +1449,47 @@ function debrief() {
   $('deb-cmp').textContent = cmp;
   const seen = Object.keys(sim.seen || {});
   $('deb-w').textContent = seen.length ? 'Warnings during the flight: ' + s.events.filter((e) => /reserve|thin|rated lift|thrust|Stall|ceiling|limit|Terrain|Battery/.test(e.text)).map((e) => e.text).filter((v, i, arr) => arr.indexOf(v) === i).join('; ') + '.' : 'No warnings during the flight.';
+  rulesDebrief(); fleetDebrief();
   $('deb').showModal();
+}
+function rulesDebrief() { // how this flight sits against Bhutan's published drone conditions
+  const R = C.RULES, rl = sim.rl || {}, s = sim.s, a = sim.ac, tow = a.empty_kg + cfg.payload, sec = (t) => (t >= 60 ? mmss(t) : fmt(t) + ' s'), li = [];
+  li.push(tow > R.maxKg ? `<li class="warn">${fmt(tow, 1)} kg at take-off: over ${R.maxKg} kg, outside the published conditions</li>` : `<li class="ok">${fmt(tow, 1)} kg at take-off, within ${R.maxKg} kg</li>`);
+  li.push(rl.above > 0 ? `<li class="warn">${sec(rl.above)} above ${R.maxAgl} m over the ground (highest ${fmt(rl.maxAgl)} m)</li>` : `<li class="ok">Stayed under ${R.maxAgl} m above the ground (highest ${fmt(rl.maxAgl || 0)} m)</li>`);
+  li.push(rl.bvlos > 0 ? `<li class="warn">${sec(rl.bvlos)} beyond the pilot's line of sight, up to ${fmt((rl.maxDist || 0) / 1000, 1)} km away${rl.cloud ? `, ${sec(rl.cloud)} of it in cloud` : ''}</li>` : `<li class="ok">Stayed in the pilot's line of sight</li>`);
+  if (rl.airport > 0) li.push(`<li class="warn">${sec(rl.airport)} inside the 3-mile zone around Paro airport</li>`);
+  if (rl.religious > 0) li.push(`<li class="warn">${sec(rl.religious)} low over a dzong, temple or chorten (reported practice is not to overfly them)</li>`);
+  const lost = link.n ? link.lost / link.n : 0; li.push(lost > 0 ? `<li class="warn">Radio link lost for ${fmt(100 * lost)}% of the flight (${radio.name}, typical figures)</li>` : `<li class="ok">Radio link held all flight (${radio.name}, typical figures)</li>`);
+  const needs = tow > R.maxKg || rl.above > 0 || rl.bvlos > 0 || rl.airport > 0;
+  $('deb-rules').innerHTML = `<h3>Drone rules</h3><ul>${li.join('')}</ul><p class="small" style="margin:6px 0 0">${needs ? 'This flight needs special approval from the Bhutan Civil Aviation Authority. ' : ''}Taken from the BCAA conditions as reported in the press: 90 m above ground, visual line of sight, 3 miles from airports, under 6 kg. Restricted areas in Bhutan's aeronautical publication aren't mapped here.</p>`;
+}
+const FLEET_IN = [['hours', 'Flying hours a day', 8], ['turn', 'Turnaround, minutes', 8], ['charge', 'Charge time per set, minutes', 60], ['sets', 'Battery sets', 3],
+  ['acPrice', 'Aircraft price, USD', ''], ['setPrice', 'Battery set price, USD', ''], ['cycles', 'Battery cycles per set', 400], ['crew', 'Crew cost per day, USD', ''], ['days', 'Flying days a year', 250], ['life', 'Aircraft life, years', 3]];
+function fleetDebrief() {
+  const saved = store.get('fleet', {}), per = store.get('fleet-' + sim.ac.id, {});
+  $('fl-in').innerHTML = FLEET_IN.map(([k, label, d]) => { const v = (k === 'acPrice' || k === 'setPrice') ? per[k] ?? d : saved[k] ?? d;
+    return `<label class="f">${label}<input type="number" min="0" step="any" id="fl-${k}" value="${v}"></label>`; }).join('');
+  for (const [k] of FLEET_IN) $('fl-' + k).addEventListener('input', fleetCalc);
+  fleetCalc();
+}
+function fleetCalc() {
+  const v = {}; for (const [k] of FLEET_IN) { const t = $('fl-' + k).value; v[k] = t === '' ? null : Math.max(0, +t); }
+  const { acPrice, setPrice, ...rest } = v; store.set('fleet', rest); store.set('fleet-' + sim.ac.id, { acPrice, setPrice });
+  const s = sim.s, d = s.done, ok = d && (d.kind === 'home' || d.kind === 'dest') && 1 - s.used >= 0.25, out = $('fl-out');
+  if (!ok) { out.className = 'note warn'; out.textContent = 'Fleet numbers need a flight that lands with the 25% reserve. Try less cargo, another season or another route.'; return; }
+  const sortie = s.t / 60 * (cfg.oneWay ? 2 : 1), H = (v.hours || 0) * 60, N = Math.max(1, Math.round(v.sets || 1)), charge = v.charge || 0, turn = v.turn || 0;
+  const byClock = Math.floor(H / (sortie + turn)), byBatt = Math.floor(N * (H + charge) / (sortie + charge)), flights = Math.max(0, Math.min(byClock, byBatt));
+  const need = Math.ceil((sortie + charge) / (sortie + turn)), kg = flights * cfg.payload;
+  const L = [`Each delivery takes ${fmt(sortie)} minutes of flying${cfg.oneWay ? ' (one way doubled for the trip back)' : ''}, so one aircraft makes <b>${fmt(flights)} deliveries a day</b>${byBatt < byClock ? `, held back by charging: ${need} battery sets would keep it flying all day` : ''}.`];
+  if (cfg.payload > 0) L.push(`That moves <b>${fmt(kg, 1)} kg a day</b> at ${fmt(cfg.payload, 2)} kg a trip, or ${fmt(kg * (v.days || 0) / 1000, 1)} tonnes a year.`);
+  else L.push('Add cargo in the mission setup to see kilograms a day.');
+  const yearly = flights * (v.days || 0);
+  if (flights > 0 && (acPrice || setPrice || v.crew)) {
+    const batt = setPrice && v.cycles ? setPrice / v.cycles : 0, air = acPrice && v.life ? acPrice / (v.life * yearly || 1) : 0, crew = v.crew ? v.crew / flights : 0, each = batt + air + crew;
+    L.push(`Cost per delivery: <b>USD ${fmt(each, 2)}</b> (aircraft ${fmt(air, 2)}, batteries ${fmt(batt, 2)}, crew ${fmt(crew, 2)})${cfg.payload > 0 ? `, or USD ${fmt(each / cfg.payload, 2)} per kg` : ''}. To start: USD ${fmt((acPrice || 0) + N * (setPrice || 0))} for the aircraft and ${N} sets; about ${fmt(setPrice && v.cycles ? yearly / v.cycles : 0, 1)} sets worn out a year.`);
+  } else L.push('Enter the prices from your quotes to see cost per delivery. They are saved in this browser, per aircraft.');
+  L.push('<span class="small">Energy, maintenance, insurance and permits are not included. One battery set per flight, with a charger for each set.</span>');
+  out.className = 'note'; out.innerHTML = L.join(' ');
 }
 $('d-again').onclick = () => { $('deb').close(); start(cfg); };
 $('d-plan').onclick = () => { $('deb').close(); openSetup(); };
@@ -1226,12 +1517,14 @@ function frame(now) {
   losT += rdt; if (losT > 0.25) {
     losT = 0; const s = sim.s, h1 = world.hubs.dhi, h2 = world.hubs.fablab;
     los.dhi = terrain.los(h1.x, h1.y, h1.antenna, s.x, s.y, s.z, 150); los.fablab = terrain.los(h2.x, h2.y, h2.antenna, s.x, s.y, s.z, 150);
-    if (!s.landed && !s.done && !paused) { los.n++; if (los.dhi || los.fablab) los.seen++; }
+    link.dhi = terrain.linkMargin(h1.x, h1.y, h1.antenna, s.x, s.y, s.z, radio); link.fablab = terrain.linkMargin(h2.x, h2.y, h2.antenna, s.x, s.y, s.z, radio);
+    if (!s.landed && !s.done && !paused) { los.n++; if (los.dhi || los.fablab) los.seen++; const best = Math.max(link.dhi, link.fablab); link.n++; if (best >= 10) link.good++; if (best < 0) link.lost++; }
   }
   trailT += sdt; if (trailT > 1 || (trailN === 0)) { trailT = 0; pushTrail(sim.s); }
   updModel(rdt); updDrops(rdt, sdt); updCamera(rdt); updLabels();
   if (tMat) tMat.userData.camPos.value.copy(camera.position);
   updSun(P(sim.s.x, sim.s.y, terrain.at(sim.s.x, sim.s.y))); updStreaks(sdt); updSocks(); updDrop(); drawHud();
+  updFog(); updDust(rdt); updFlags(); updTraffic(sdt); updSound(); rippleTex.offset.x += rdt * 0.03; rippleTex.offset.y += rdt * 0.011;
   updTrees(now); if (city) updCity();
   hudT += rdt; if (hudT > 0.1) { hudT = 0; updHud(); drawProfile(); drawMini(); }
   renderer.render(scene, camera);

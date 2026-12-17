@@ -48,10 +48,53 @@ class Terrain {
         if (!pip((cx + 0.5) * CS, (cy + 0.5) * CS, xs, ys)) continue;
         const tx = Math.floor(cx / N), ty = Math.floor(cy / N), key = tx * 100003 + ty;
         let t = T.get(key); if (!t) { t = new Float32Array(N * N).fill(-1e9); T.set(key, t); }
-        const i = (cy - ty * N) * N + (cx - tx * N); if (top > t[i]) t[i] = top;
+        const i = (cy - ty * N) * N + (cx - tx * N); if (top > t[i]) { t[i] = top; if (B.style && B.style[k]) { if (!t.style) t.style = new Uint8Array(N * N); t.style[i] = B.style[k]; } }
       }
     }
     this.tiles = T; this.TN = N; this.CS = CS;
+    // power lines: spans between tower tops, sagging 2% of their length at mid-span, indexed on a 100 m grid
+    const PW = city.power; this.spans = []; this.wgrid = new Map();
+    if (PW) for (let k = 0; k < PW.spans.length; k += 6) {
+      const sp = { x1: PW.spans[k] / 10, y1: PW.spans[k + 1] / 10, z1: PW.spans[k + 2] / 10, x2: PW.spans[k + 3] / 10, y2: PW.spans[k + 4] / 10, z2: PW.spans[k + 5] / 10 };
+      sp.len = Math.hypot(sp.x2 - sp.x1, sp.y2 - sp.y1); sp.sag = 0.02 * sp.len; if (sp.len < 1) continue;
+      const id = this.spans.push(sp) - 1, G = 100;
+      for (let gx = Math.floor((Math.min(sp.x1, sp.x2) - 20) / G); gx <= Math.floor((Math.max(sp.x1, sp.x2) + 20) / G); gx++)
+        for (let gy = Math.floor((Math.min(sp.y1, sp.y2) - 20) / G); gy <= Math.floor((Math.max(sp.y1, sp.y2) + 20) / G); gy++) {
+          const key = gx * 100003 + gy; let l = this.wgrid.get(key); if (!l) this.wgrid.set(key, (l = [])); l.push(id);
+        }
+    }
+  }
+  /* nearest power line: horizontal distance and the wire's height there */
+  wire(x, y) {
+    if (!this.wgrid) return null;
+    const l = this.wgrid.get(Math.floor(x / 100) * 100003 + Math.floor(y / 100)); if (!l) return null;
+    let best = null;
+    for (const id of l) {
+      const sp = this.spans[id], dx = sp.x2 - sp.x1, dy = sp.y2 - sp.y1, t = clamp(((x - sp.x1) * dx + (y - sp.y1) * dy) / (sp.len * sp.len), 0, 1);
+      const hd = Math.hypot(sp.x1 + dx * t - x, sp.y1 + dy * t - y), z = sp.z1 + (sp.z2 - sp.z1) * t - 4 * sp.sag * t * (1 - t);
+      if (!best || hd < best.d) best = { d: hd, z };
+    }
+    return best;
+  }
+  styleAt(x, y) { // 1: temple, lhakhang or dzong; 2: chorten
+    if (!this.tiles) return 0;
+    const cx = Math.floor(x / this.CS), cy = Math.floor(y / this.CS), N = this.TN, tx = Math.floor(cx / N), ty = Math.floor(cy / N), t = this.tiles.get(tx * 100003 + ty);
+    return t && t.style ? t.style[(cy - ty * N) * N + (cx - tx * N)] : 0;
+  }
+  /* radio link margin, dB: free-space loss plus the worst single terrain or roof edge (ITU-R P.526 knife-edge) */
+  linkMargin(ax, ay, az, bx, by, bz, radio) {
+    const d = Math.max(1, Math.hypot(bx - ax, by - ay, bz - az)), dh = Math.hypot(bx - ax, by - ay), lam = 299.792458 / radio.mhz;
+    let worst = -9;
+    const n = Math.max(2, Math.ceil(dh / 60));
+    for (let i = 1; i < n; i++) {
+      const t = i / n, d1 = t * dh, d2 = dh - d1; if (d1 < 60 || d2 < 15) continue;
+      const px = ax + (bx - ax) * t, py = ay + (by - ay) * t, ground = Math.max(this.dsm(px, py), this.roof(px, py)) + d1 * d2 / (2 * KR);
+      const v = (ground - (az + (bz - az) * t)) * Math.sqrt(2 / lam * (d1 + d2) / (d1 * d2));
+      if (v > worst) worst = v;
+    }
+    const J = worst > -0.78 ? 6.9 + 20 * Math.log10(Math.sqrt((worst - 0.1) ** 2 + 1) + worst - 0.1) : 0;
+    const fspl = 20 * Math.log10(d / 1000) + 20 * Math.log10(radio.mhz) + 32.44;
+    return radio.eirp + radio.rxGain - fspl - J - radio.fade - radio.sens;
   }
   /* ---- valley and slope winds ----
      A coarse grid (every 4th terrain cell, ~110 x 120 m) holds: the up-valley direction, upstream along the nearest
@@ -163,9 +206,12 @@ class Terrain {
 /* ---------- aircraft parameters ---------- */
 // seasonal valley and slope winds, m/s: + is up-valley / up-slope (afternoon heating), - is down (night cooling)
 const VALLEY = { summer: { valley: 7, slope: 2.5 }, winter: { valley: -2.5, slope: -1.2 } };
+// the drone rules as published conditions (BCAA via BBS and Business Bhutan); 500 m line of sight is an assumption
+const RULES = { maxAgl: 90, vlos: 500, maxKg: 6, airportR: 4828, airport: { x: -21232, y: -7838 } };
+const SPAN = { fc100: 3.4, fc30: 3.1, m400: 1.6, m4t: 0.6, m4td: 0.7, mtm2: 1.4, mtm3: 2.1, wc198: 2.0, zp1: 3.3, zp2: 3.4, avy: 2.4, qtrin: 2.4, wray: 1.3, wraystd: 1.3, cw20e: 3.6, cw25: 4.4, dqevo: 2.7 };
 const VMAX = { fc100: 20, fc30: 20, m400: 25, m4t: 21, m4td: 21, mtm2: 16, mtm3: 20 };
 function params(ac) {
-  const p = { id: ac.id, kind: ac.kind, ac, empty: ac.empty_kg, maxPay: ac.max_payload_kg, mtow: ac.mtow_kg, notes: [] };
+  const p = { id: ac.id, kind: ac.kind, ac, empty: ac.empty_kg, maxPay: ac.max_payload_kg, mtow: ac.mtow_kg, notes: [], span: SPAN[ac.id] || 1.5 };
   const mn = p.empty + 0.5 * p.maxPay;
   if (ac.kind === 'multirotor') {
     p.vmax = VMAX[ac.id] || 18; p.tilt = 30 * DEG; p.vup = 5; p.vdn = 4; p.hover = true;
@@ -242,6 +288,7 @@ class Sim {
     for (let i = 0; i < n; i++) {
       const a = Math.min(i * 6, this.L), x = this.A.x + this.ux * a, y = this.A.y + this.uy * a;
       env[i] = Math.max(this.terrain.at(x, y), this.terrain.at(x + this.uy * 12, y - this.ux * 12), this.terrain.at(x - this.uy * 12, y + this.ux * 12));
+      const w = this.terrain.wire(x, y); if (w && w.d < 25) env[i] = Math.max(env[i], w.z + 10);   // keep clear of power lines
     }
     this.env = env;
   }
@@ -265,7 +312,11 @@ class Sim {
     const s = this.s, dx = s.x - this.A.x, dy = s.y - this.A.y;
     return { a: dx * this.ux + dy * this.uy, e: dx * this.uy - dy * this.ux };
   }
-  prof(a) { // planned altitude at distance a along the current leg
+  prof(a) { // planned altitude at distance a along the current leg (kept under 90 m above the ground when flying to the rules)
+    if (this.o.rulesCap) { const x = this.A.x + this.ux * clamp(a, 0, this.L), y = this.A.y + this.uy * clamp(a, 0, this.L); return Math.min(this.prof0(a), this.terrain.at(x, y) + RULES.maxAgl - 5); }
+    return this.prof0(a);
+  }
+  prof0(a) {
     const pr = this.route.prof;
     let k = clamp(a / this.L, 0, 1) * pr[pr.length - 1][0]; if (this.back) k = pr[pr.length - 1][0] - k;
     let lo = 0, hi = pr.length - 1;
@@ -420,6 +471,7 @@ class Sim {
           s.used >= 1 ? 'Came down after the battery ran out' : 'Hit the ground at ' + Math.round(Math.hypot(vh, s.vz)) + ' m/s');
       }
     }
+    if (!s.done && !s.landed) { const w = this.terrain.wire(s.x, s.y); if (w && w.d < 1.2 + this.p.span / 2 && Math.abs(s.z - w.z) < 1.5) this.finish('crash', 'Hit a power line'); }
     if (!this.terrain.inside(s.x, s.y, 50)) this.finish('offmap', 'Flew off the edge of the map');
     this.tick(dt);
   }
@@ -444,7 +496,23 @@ class Sim {
     if (!s.landed && s.mode === 'fw' && s.agl < 25) W.push(['terrain', 'Terrain close below']);
     s.warnings = W;
     for (const [k, t] of W) { this.seen = this.seen || {}; if (!this.seen[k]) { this.seen[k] = 1; this.ev(t); } }
+    this.rules(dt);
     if (s.t - this.logT >= 1) { this.logT = s.t; this.log.push([Math.round(s.t), Math.round(s.x), Math.round(s.y), Math.round(s.z), +(s.used * 100).toFixed(2), +sg.toFixed(3), s.phase]); }
+  }
+  /* the drone rules: 90 m above ground, visual line of sight from the pilot at the hub, 3 miles from Paro airport,
+     stay out of cloud; reported (not in the regulation text): don't overfly religious buildings */
+  rules(dt) {
+    const s = this.s, R = this.rl || (this.rl = { above: 0, maxAgl: 0, bvlos: 0, maxDist: 0, airport: 0, religious: 0, cloud: 0, losT: -9, los: true });
+    if (s.landed || s.done) return;
+    const agl = s.agl || 0, h = this.hub, d = Math.hypot(s.x - h.x, s.y - h.y);
+    if (agl > R.maxAgl) R.maxAgl = agl; if (d > R.maxDist) R.maxDist = d;
+    if (agl > RULES.maxAgl) R.above += dt;
+    if (s.t - R.losT > 1) { R.losT = s.t; R.los = this.terrain.los(h.x, h.y, h.pad + 1.7, s.x, s.y, s.z, 20); }
+    const cl = this.o.cloud, inCloud = cl && s.z > cl.base && s.z < cl.top; if (inCloud) R.cloud += dt;
+    if (d > RULES.vlos || !R.los || inCloud) R.bvlos += dt;
+    const ap = (this.world.dests && this.world.dests.paro) || RULES.airport; if (Math.hypot(s.x - ap.x, s.y - ap.y) < RULES.airportR) R.airport += dt;
+    if (agl < 60 && this.terrain.styleAt(s.x, s.y) > 0) R.religious += dt;
+    s.inCloud = !!inCloud;
   }
   finish(kind, text) {
     const s = this.s; if (s.done) return;
@@ -714,6 +782,6 @@ class Sim {
 }
 function fmtInt(v) { return Math.round(v).toLocaleString('en-US'); }
 
-const SimCore = { Sim, Terrain, params, sigma, isaSigma, densityAlt, tempC, G, DEG, clamp, wrap };
+const SimCore = { Sim, Terrain, params, sigma, isaSigma, densityAlt, tempC, G, DEG, clamp, wrap, RULES };
 if (typeof module !== 'undefined' && module.exports) module.exports = SimCore; else root.SimCore = SimCore;
 })(typeof self !== 'undefined' ? self : this);

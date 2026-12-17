@@ -41,7 +41,10 @@ above the ridges is sheltered in the valleys, lifts on slopes facing it, sinks b
 
 Graphics: Sentinel-2 imagery on the 30 m terrain with sun shading and shadows near the aircraft; buildings with
 whitewashed, windowed walls, painted cornice bands and hip roofs coloured from the imagery; conifer and broadleaf
-trees where the imagery shows forest; wind streaks and windsocks. Aircraft shapes follow each type's configuration
+trees where the imagery shows forest; wind streaks and windsocks. Dzongs and temples get red-ochre bands and gilded
+roofs, chortens are modelled as chortens, prayer flags fly at the passes, ridges and temples, and cars drive on the
+left on the main roads. Power lines and towers are drawn and can be hit. Weather: clear, fair-weather cumulus or a
+monsoon cloud deck (base 3,150 m) that whites out the view inside it. Water reflects the sky. Rotor sound is optional. Aircraft shapes follow each type's configuration
 and approximate size (rotor layout, wing, booms, tail, tilt-rotor or tailsitter); they are not replicas.
 
 ### Data and credits
@@ -52,9 +55,18 @@ and approximate size (rotor layout, wing, booms, tail, tilt-rotor or tailsitter)
 - Imagery: Copernicus Sentinel-2 L2A scene S2C_45RYL_20261025 (contains modified Copernicus Sentinel data 2026),
   via Element 84 Earth Search.
 - Buildings, roads, rivers: Overture Maps Foundation release 2026-11-18, © OpenStreetMap contributors (ODbL), with
-  Microsoft and Google building footprints. Building heights are mostly estimated from footprint size.
+  Microsoft and Google building footprints. Building heights are mostly estimated from footprint size. Power lines
+  are chained from mapped towers and poles (few lines are mapped), so some spans are guesses; spans that would run
+  into the ground are dropped.
 - Aircraft specs: manufacturers' published figures; the assumptions are written next to each aircraft in
   `public/data/world.json` (`note`).
+
+Operations: the drone rules (90 m above ground, the pilot's line of sight, 3 miles from Paro airport, under 6 kg,
+as reported from the BCAA conditions) are checked before take-off, warned about in flight and scored in the
+debrief; "Fly to the drone rules" caps the route at 85 m above ground. The radio link from each hub antenna uses
+free-space loss plus single knife-edge diffraction over terrain and roofs, with typical 2.4 GHz or 900 MHz figures,
+not a specific product. Mobile (4G) coverage isn't modelled: there is no public mast data. The debrief's fleet
+section turns a flight into deliveries a day, battery sets and cost per delivery from your own prices.
 
 ## Regenerating the data
 
@@ -71,7 +83,6 @@ duckdb and shapely; gcc for the viewshed. If you're behind a TLS-intercepting pr
 
 ## Ideas for next steps
 
-- Wind fields from a valley-wind model instead of one uniform wind
 - Save and compare flights (needs a small database)
 - Real battery discharge curves and temperature effects per aircraft
 - High-resolution imagery or a drone photogrammetry survey of the take-off zones

@@ -31,7 +31,11 @@ console.log('aircraft options:', $('s-ac').options.length, 'routes:', $('s-rt').
 // choose a flight
 const pick = (process.argv[4] || 'm400:dhi-hospital').split(':');
 $('s-ac').value = pick[0]; $('s-ac').dispatchEvent(new w.Event('change')); $('s-rt').value = pick[1]; $('s-rt').dispatchEvent(new w.Event('change'));
+if (process.argv[5]) { $('s-wx').value = process.argv[5]; $('s-wx').dispatchEvent(new w.Event('change')); }
+if (process.argv[6]) { $('s-rules').checked = true; $('s-rules').dispatchEvent(new w.Event('change')); }
+await sleep(50);
 console.log('payload set to', $('s-pay').value, '| pred:', $('s-pred').textContent.slice(0, 200));
+console.log('rules note:', $('s-rulenote').hidden ? '(none)' : $('s-rulenote').textContent);
 $('setup-f').dispatchEvent(new w.Event('submit', { cancelable: true }));
 $('speeds').querySelector('[data-v="64"]').click();
 const t0 = Date.now(); let lastPh = '';
@@ -47,6 +51,9 @@ console.log('stats:', $('deb-s').textContent.replace(/\s+/g, ' '));
 console.log('compare:', $('deb-cmp').textContent);
 console.log('events:', $('ev').textContent.slice(0, 300));
 console.log('labels:', w.document.querySelectorAll('.lab').length, 'radio:', $('m-r1').textContent, $('m-r2').textContent);
+console.log('rules:', $('deb-rules').textContent.replace(/\s+/g, ' ').slice(0, 600));
+$('fl-acPrice').value = '20000'; $('fl-setPrice').value = '1500'; $('fl-crew').value = '120'; $('fl-acPrice').dispatchEvent(new w.Event('input'));
+console.log('fleet:', $('fl-out').textContent.replace(/\s+/g, ' ').slice(0, 600));
 // camera modes, manual keys
 for (const b of $('cams').children) b.click();
 $('d-again').click(); await sleep(300);
