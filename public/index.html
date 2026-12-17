@@ -728,7 +728,7 @@ function buildCity() {
           const s1 = side > 0; push(walk, a, s1 ? c : b, s1 ? b : c, [t0 / 2, 0], s1 ? [t1 / 2, SW / 2] : [t1 / 2, 0], s1 ? [t1 / 2, 0] : [t1 / 2, SW / 2]); push(walk, a, s1 ? d : c, s1 ? c : d, [t0 / 2, 0], s1 ? [t0 / 2, SW / 2] : [t1 / 2, SW / 2], s1 ? [t1 / 2, SW / 2] : [t0 / 2, SW / 2]);
           push(kerb, A2, s1 ? b : B2, s1 ? B2 : b, [t0, 0], s1 ? [t1, 0.25] : [t1, 0], s1 ? [t1, 0] : [t1, 0.25]); push(kerb, A2, s1 ? a : b, s1 ? b : a, [t0, 0], s1 ? [t0, 0.25] : [t1, 0.25], s1 ? [t1, 0.25] : [t0, 0.25]);
           if (i % 10 === 5 && side === (sg.k % 2 ? 1 : -1)) lamps.push([V(tm, o0 + 0.4, SH), Math.atan2(-nx * side, ny * side)]);
-          if (sg.w >= 3 && i % 2 === 0 && hash2(sg.k * 31 + i, side + 7) < 0.2 && hubs.some((h) => Math.hypot(sg.x1 - h.x, sg.y1 - h.y) < 260)) parked.push([V(tm, o0 - 1.05, 0), Math.atan2(ux, -uy)]);
+          if (sg.w >= 3 && sg.w <= 3.5 && i % 2 === 0 && Math.random() < 0.14 && hubs.some((h) => Math.hypot(sg.x1 - h.x, sg.y1 - h.y) < 260)) parked.push([V(tm, o0 - 1.05, 0), Math.atan2(ux, -uy)]);
         }
       }
       if (sg.w >= 3.4) for (let t = 1.5; t + 3 < L; t += 9) { // dashed centre line
@@ -935,11 +935,11 @@ function updTraffic(dt) {
   if (!carMesh || !sim) return;
   const cx = camera.position.x, cy = -camera.position.z, near = roadLines.filter((r) => Math.hypot(r.pts[0][0] - cx, r.pts[0][1] - cy) < 3000);
   carMesh.visible = near.length > 0 && camera.position.y - meshH(cx, cy) < 2500; if (!carMesh.visible) return;
-  const active = Math.min(cars.length, Math.round(near.reduce((a, r) => a + r.len, 0) / 70)), zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  const tot = near.reduce((a, r) => a + r.len, 0), active = Math.min(cars.length, Math.round(tot / 90)), zero = new THREE.Matrix4().makeScale(0, 0, 0);
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
   cars.forEach((car, i) => {
     if (i >= active) { carMesh.setMatrixAt(i, zero); car.line = null; return; }
-    if (!car.line || car.d > car.line.len || car.d < 0 || Math.hypot(car.x - cx, car.y - cy) > 3200) { car.line = near[(Math.random() * near.length) | 0]; car.dir = Math.random() < 0.5 ? 1 : -1; car.d = Math.random() * car.line.len; car.v = 7 + Math.random() * 6; }
+    if (!car.line || car.d > car.line.len || car.d < 0 || Math.hypot(car.x - cx, car.y - cy) > 3200) { let rr = Math.random() * tot, li = 0; while (li < near.length - 1 && rr > near[li].len) { rr -= near[li].len; li++; } car.line = near[li];   /* longer roads carry more cars */ car.dir = Math.random() < 0.5 ? 1 : -1; car.d = Math.random() * car.line.len; car.v = 7 + Math.random() * 6; }
     car.d += car.dir * car.v * Math.min(dt, 1);
     let d = car.dir > 0 ? car.d : car.line.len - car.d, k = 1, p = car.line.pts; if (car.dir < 0) p = p.slice().reverse();
     while (k < p.length - 1 && d > Math.hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1])) { d -= Math.hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1]); k++; }
