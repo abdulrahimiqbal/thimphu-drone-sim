@@ -65,8 +65,10 @@ button{cursor:pointer}
 .rows dt{color:var(--muted);font-size:13px}
 .rows dd{margin:0;text-align:right;font-weight:600;font-size:15px}
 .big{font-family:"Red Hat Display",system-ui,sans-serif;font-weight:800;font-size:28px;line-height:1}
-#fl{left:12px;top:86px;width:236px}
-#ms{right:12px;top:86px;width:272px}
+#fl{left:12px;top:var(--hud-top,86px);width:236px}
+#ms{right:12px;top:var(--hud-top,86px);width:272px}
+#fl.fit,#ms.fit{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#keys.squeezed,.pan[hidden]{display:none}
 .bar{position:relative;height:12px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden}
 .bar i{position:absolute;inset:0 auto 0 0;background:var(--cyan);border-radius:6px}
 .bar b{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--yellow)}
@@ -114,13 +116,14 @@ button{cursor:pointer}
 </section>
 
 <style>
-#warn{position:fixed;left:50%;top:86px;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none;max-width:min(480px,calc(100vw - 560px))}
+#warn{position:fixed;left:50%;top:var(--hud-top,86px);transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none;max-width:min(480px,calc(100vw - 560px))}
 #warn div{background:var(--yellow);color:#2a2400;font-weight:700;padding:6px 14px;border-radius:8px;text-align:center}
 #warn div.r{background:var(--red);color:#fff}
 body.clean #fl,body.clean #ms,body.clean #mini,body.clean #keys,body.clean #labels,body.clean #bot{display:none!important}
 #warn div.rule{background:rgba(9,17,44,.85);color:var(--yellow);border:1px solid var(--yellow);font-weight:600}
 #bot{position:fixed;left:12px;right:270px;bottom:12px;display:flex;gap:12px;align-items:stretch}
-#prof{flex:1;height:118px;padding:8px 10px}
+#prof{position:relative;flex:1;height:118px;padding:8px 10px}
+#bot.squeezed{display:none}
 #prof canvas{width:100%;height:100%;display:block}
 #mini{position:fixed;right:12px;bottom:12px;width:246px;height:170px;padding:0;overflow:hidden}
 #mini canvas{width:100%;height:100%;display:block}
@@ -237,7 +240,7 @@ input[type=range]{width:100%;accent-color:var(--cyan);min-height:32px}
   #ms .rows,#ms #ev,#ms h3+span,#ms span.small{display:none}
   #ms .big{font-size:20px}
   #bot,#keys{display:none}
-  #mini{top:auto;bottom:auto;top:140px;right:12px;width:150px;height:104px}
+  #mini{top:auto;bottom:auto;top:var(--hud-top,140px);right:12px;width:150px;height:104px}
   #warn{max-width:calc(100vw - 24px);top:auto;bottom:130px}
   #ttl h1{font-size:16px}
   #ttl{padding:6px 10px}
@@ -1594,7 +1597,9 @@ function updDrops(dt, sdt) {
 
 /* ---------------- HUD ---------------- */
 const dirName = (deg) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+let layoutT = 0;
 function updHud() {
+  if (performance.now() - layoutT > 500) { layoutT = performance.now(); layoutHud(); }
   const s = sim.s, a = sim.ac, sq = Math.sqrt(s.sig || 1), r = sim.route;
   $('h-alt').textContent = fmt(s.z); $('h-agl').textContent = fmt(Math.max(0, s.agl || 0));
   const gs = Math.hypot(s.vx, s.vy), as = s.mode === 'fw' || s.mode === 'trans' || s.mode === 'transback' ? s.Ve / sq : Math.hypot(s.vx - sim.w.x, s.vy - sim.w.y);
@@ -1786,6 +1791,19 @@ $('d-copy').onclick = async () => {
 let last = performance.now(), acc = 0;
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize);
+function layoutHud() { // panels start below the top bar however it wraps, and never run into the panels below them
+  const top = $('top').getBoundingClientRect().bottom + 8, root = document.documentElement.style;
+  if (root.getPropertyValue('--hud-top') !== top + 'px') root.setProperty('--hud-top', top + 'px');
+  const fl = $('fl'), ms = $('ms'), keys = $('keys'), mini = $('mini').getBoundingClientRect().top;
+  const fit = (el, limit) => { el.style.maxHeight = ''; el.classList.remove('fit'); const room = limit - 8 - top; if (el.scrollHeight > room) { el.style.maxHeight = Math.max(120, room) + 'px'; el.classList.add('fit'); } };
+  keys.classList.remove('squeezed'); $('bot').classList.remove('squeezed'); for (const el of [fl, ms]) { el.style.maxHeight = ''; el.classList.remove('fit'); }
+  if (!window.matchMedia || matchMedia('(max-width:900px)').matches) return;   // small screens have their own compact layout
+  if (!keys.hidden && fl.getBoundingClientRect().top + fl.scrollHeight + 8 > keys.getBoundingClientRect().top) keys.classList.add('squeezed');   // no room for the key help: the panel wins
+  if (fl.getBoundingClientRect().top + fl.scrollHeight + 8 > $('bot').getBoundingClientRect().top) $('bot').classList.add('squeezed');   // short window: drop the route profile before squeezing the flight panel
+  fit(fl, $('bot').classList.contains('squeezed') ? innerHeight - 4 : $('bot').getBoundingClientRect().top); fit(ms, mini);
+}
+addEventListener('resize', layoutHud);
+if (window.ResizeObserver) new ResizeObserver(layoutHud).observe($('top'));
 function frame(now) {
   requestAnimationFrame(frame);
   const rdt = Math.min(0.1, (now - last) / 1000); last = now;
