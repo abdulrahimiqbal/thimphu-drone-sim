@@ -1,0 +1,10 @@
+Surface textures, all CC0 1.0 (public domain):
+concrete: Poly Haven 'concrete_floor_worn_001' (CC0)
+asphalt: Poly Haven 'asphalt_02' (CC0)
+paving: Poly Haven 'pavement_02' (CC0)
+plaster: Poly Haven 'white_plaster_02' (CC0)
+roofmetal: Poly Haven 'corrugated_iron' (CC0)
+wood: Poly Haven 'weathered_brown_planks' (CC0)
+soil: Poly Haven 'brown_mud_dry' (CC0)
+rock: Poly Haven 'rocky_terrain_02' (CC0)
+grass: ambientCG 'Grass004' (CC0)

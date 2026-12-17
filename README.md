@@ -44,7 +44,14 @@ whitewashed, windowed walls, painted cornice bands and hip roofs coloured from t
 trees where the imagery shows forest; wind streaks and windsocks. Dzongs and temples get red-ochre bands and gilded
 roofs, chortens are modelled as chortens, prayer flags fly at the passes, ridges and temples, and cars drive on the
 left on the main roads. Power lines and towers are drawn and can be hit. Weather: clear, fair-weather cumulus or a
-monsoon cloud deck (base 3,150 m) that whites out the view inside it. Water reflects the sky. Rotor sound is optional. Aircraft shapes follow each type's configuration
+monsoon cloud deck (base 3,150 m) that whites out the view inside it. Water reflects the sky. Rotor sound is optional.
+Close up, the ground takes grass, soil, rock or paving texture according to the satellite colour; every building
+has whitewashed walls with timber windows, painted lintels and trefoil-arched panes, shopfronts on the ground floor of
+taller blocks, a top-floor rabsel on many, a painted cornice and a raised roof over an open gap, as Bhutan's
+traditional architecture guidelines require. Near the pads there are pavements and kerbs, centre lines, street lights
+and parked cars. The DHI pad is an 18 m deck with markings, edge lights and a safety net on a generic office block;
+the FabLab pad is a concrete pad on levelled ground. "On the pad" is an eye-level camera there; H hides the panels.
+The lighter terrain setting also uses lighter materials, for phones and older laptops. Aircraft shapes follow each type's configuration
 and approximate size (rotor layout, wing, booms, tail, tilt-rotor or tailsitter); they are not replicas.
 
 ### Data and credits
@@ -58,6 +65,8 @@ and approximate size (rotor layout, wing, booms, tail, tilt-rotor or tailsitter)
   Microsoft and Google building footprints. Building heights are mostly estimated from footprint size. Power lines
   are chained from mapped towers and poles (few lines are mapped), so some spans are guesses; spans that would run
   into the ground are dropped.
+- Close-up surface textures: Poly Haven and ambientCG, CC0 (public domain); fetched by `tools/textures.py` into
+  `public/data/tex/` (list in `public/data/tex/CREDITS.txt`).
 - Aircraft specs: manufacturers' published figures; the assumptions are written next to each aircraft in
   `public/data/world.json` (`note`).
 
@@ -79,7 +88,8 @@ duckdb and shapely; gcc for the viewshed. If you're behind a TLS-intercepting pr
 4. `python3 tools/sim_data.py` → `public/data/world.json`
 5. `python3 tools/sat_texture.py` → `public/data/ground.jpg`
 6. `python3 tools/overture_fetch.py && python3 tools/city_data.py` → `public/data/city.json`, town-flattened `terrain.png`
-7. `npm run matrix` → the route matrix in `world.json` (every aircraft × route × season flown by the autopilot)
+7. `python3 tools/textures.py` → close-up textures in `public/data/tex/`
+8. `npm run matrix` → the route matrix in `world.json` (every aircraft × route × season flown by the autopilot)
 
 ## Ideas for next steps
 
