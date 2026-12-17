@@ -30,7 +30,7 @@ console.log('loaded:', !$('load'), 'setup open:', $('setup').open, 'load text:',
 console.log('aircraft options:', $('s-ac').options.length, 'routes:', $('s-rt').options.length, 'pred:', $('s-pred').textContent.slice(0, 160));
 // choose a flight
 const pick = (process.argv[4] || 'm400:dhi-hospital').split(':');
-$('s-ac').value = pick[0]; $('s-ac').dispatchEvent(new w.Event('change')); $('s-rt').value = pick[1]; $('s-rt').dispatchEvent(new w.Event('change'));
+$('s-ac').value = pick[0]; $('s-ac').dispatchEvent(new w.Event('change')); $('s-hub').value = pick[1].split('-')[0]; $('s-hub').dispatchEvent(new w.Event('change')); $('s-rt').value = pick[1]; $('s-rt').dispatchEvent(new w.Event('change'));
 if (process.argv[5]) { $('s-wx').value = process.argv[5]; $('s-wx').dispatchEvent(new w.Event('change')); }
 if (process.argv[6]) { $('s-rules').checked = true; $('s-rules').dispatchEvent(new w.Event('change')); }
 await sleep(50);

@@ -177,7 +177,8 @@ input[type=range]{width:100%;accent-color:var(--cyan);min-height:32px}
     <div><h2 id="setup-h">Plan a flight</h2><p class="small" style="margin:6px 0 0">Real terrain and imagery: lift and battery use change with the thin air, second by second. Contains modified Copernicus Sentinel data (25 October 2026) and the Copernicus DEM GLO-30. Aircraft shapes follow each type's configuration and approximate size; they are not replicas. Buildings, roads and rivers: Overture Maps, © OpenStreetMap contributors (ODbL), with Microsoft and Google footprints; building heights are estimated from footprint size. Power lines are joined up from mapped towers and poles, so some spans are guesses. Close-up surfaces: Poly Haven and ambientCG (CC0). Buildings near the pads follow Bhutan's traditional architecture guidelines; the hub buildings are generic, not the real ones.</p></div>
     <div class="grid2">
       <label class="f">Aircraft<select id="s-ac"></select></label>
-      <label class="f">Route<select id="s-rt"></select></label>
+      <label class="f">Take off from<select id="s-hub"></select></label>
+      <label class="f">Destination<select id="s-rt"></select></label>
     </div>
     <div id="s-acnote" class="small"></div>
     <div class="grid2">
@@ -1315,16 +1316,23 @@ $('b-mission').onclick = () => openSetup();
 
 /* ---------------- setup dialog ---------------- */
 const acById = {}, rtById = {};
+let fillRoutes = () => {};
 function fillSetup() {
   for (const a of world.aircraft) acById[a.id] = a;
   for (const r of world.routes) rtById[r.id] = r;
   const groups = [...new Set(world.aircraft.map((a) => a.group))];
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   $('s-ac').innerHTML = groups.map((g) => `<optgroup label="${esc(g)}">` + world.aircraft.filter((a) => a.group === g).map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('') + '</optgroup>').join('');
-  $('s-rt').innerHTML = Object.values(world.hubs).map((h) => `<optgroup label="From the ${esc(h.name)}">` + world.routes.filter((r) => r.hub === h.id).map((r) => `<option value="${esc(r.id)}">${esc(r.label.replace(/^.* to /, 'To '))} · ${fmt(r.km, 1)} km</option>`).join('') + '</optgroup>').join('');
+  $('s-hub').innerHTML = Object.values(world.hubs).map((h) => `<option value="${esc(h.id)}">${esc(h.name)}</option>`).join('');
+  fillRoutes = (hub, keep) => { // destinations from the chosen pad; keep the same destination when that pad flies there too
+    const dest = keep && rtById[keep] ? rtById[keep].label.replace(/^.* to /, '') : null, list = world.routes.filter((r) => r.hub === hub);
+    $('s-rt').innerHTML = list.map((r) => `<option value="${esc(r.id)}">${esc(r.label.replace(/^.* to /, ''))} · ${fmt(r.km, 1)} km</option>`).join('');
+    const same = list.find((r) => r.label.replace(/^.* to /, '') === dest); $('s-rt').value = same ? same.id : list[0].id;
+  };
   const last = store.get('cfg', null);
   $('s-ac').value = last && acById[last.aircraft] ? last.aircraft : 'm400';
-  $('s-rt').value = last && rtById[last.route] ? last.route : 'dhi-phajoding';
+  const startRt = last && rtById[last.route] ? last.route : 'dhi-phajoding';
+  $('s-hub').value = rtById[startRt].hub; fillRoutes(rtById[startRt].hub); $('s-rt').value = startRt;
   if (last) {
     (last.season === 'winter' ? $('s-win') : $('s-sum')).checked = true; (last.oneWay ? $('s-one') : $('s-rnd')).checked = true;
     const lw = last.wind || {}, mode = lw.mode || (lw.speed ? 'uniform' : 'valley');
@@ -1382,6 +1390,7 @@ function updSetup(keepPay) {
   if (issues.length && !c.manual) { pred.className = 'note warn'; pred.textContent += ' The autopilot will refuse: ' + issues.join(' '); }
 }
 for (const id of ['s-ac', 's-rt', 's-sum', 's-win', 's-rnd', 's-one']) $(id).addEventListener('change', () => updSetup());
+$('s-hub').addEventListener('change', () => { fillRoutes($('s-hub').value, $('s-rt').value); updSetup(); });
 for (const id of ['s-rules', 's-pay']) $(id).addEventListener('change', () => ruleNote());
 for (const id of ['s-ctl']) $(id).addEventListener('change', () => updSetup(+$('s-pay').value));
 function updWindFields() { const m = $('s-wind').value; $('s-wspdl').textContent = m === 'uniform' ? 'Wind speed' : 'Wind above the ridges'; $('s-wspd').disabled = $('s-wdir').disabled = m === 'calm'; }
